@@ -105,6 +105,12 @@ pub struct RenderArgs {
     /// ignore it.
     #[arg(long)]
     pub scanner_profile: Option<String>,
+
+    /// Kodachrome's red and blue density as shares of green, R,B (e.g.
+    /// 0.875,0.697), instead of the built-in ones. `film-colour` prints the
+    /// values measured from a roll's slides.
+    #[arg(long)]
+    pub film_density: Option<String>,
 }
 
 pub fn run(args: RenderArgs) -> anyhow::Result<()> {
@@ -235,6 +241,17 @@ pub fn run(args: RenderArgs) -> anyhow::Result<()> {
         Some(estimated_base)
     };
 
+    let film_density = match &args.film_density {
+        None => None,
+        Some(s) => {
+            let parts: Vec<Option<f32>> = s.split(',').map(|v| v.trim().parse().ok().filter(|v| (0.4..=1.6).contains(v))).collect();
+            let [Some(r), Some(b)] = parts[..] else {
+                anyhow::bail!("--film-density must be R,B, each from 0.4 to 1.6, for example 0.875,0.697");
+            };
+            Some([r, 1.0, b])
+        }
+    };
+
     let params = ProcessParams {
         image_type,
         profile: profile.clone(),
@@ -248,6 +265,7 @@ pub fn run(args: RenderArgs) -> anyhow::Result<()> {
             cast_fit: None,
             region: None,
             positive_range: None,
+            film_density,
         },
         tone: ToneParams::default(),
         deconv: nv_process::DeconvParams { strength: args.deconvolve, px_per_mm: args.dpi.map(|d| d / 25.4) },

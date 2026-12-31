@@ -198,7 +198,11 @@ pub fn normalise_positive(pixels: &[f32], params: &ProcessParams) -> Vec<f32> {
         return out;
     }
     // Once per picture: the exponents, and the one white every channel shares.
-    let e: [f32; 3] = KODACHROME_DENSITY.map(|d| 1.0 / d);
+    // A share from a user's roll file that is not a density falls back to the
+    // built-in one for its channel.
+    let film = params.conversion.film_density.unwrap_or(KODACHROME_DENSITY);
+    let film = [0, 1, 2].map(|c| if film[c].is_finite() && film[c] > 0.05 { film[c] } else { KODACHROME_DENSITY[c] });
+    let e: [f32; 3] = film.map(|d| 1.0 / d);
     let top = (0..3).map(|c| max[c].max(0.0).powf(e[c])).fold(0.001f32, f32::max);
     for i in 0..n {
         for c in 0..3 {
@@ -426,6 +430,7 @@ mod tests {
                 cast_fit: None,
                 region: None,
                 positive_range: None,
+                film_density: None,
             },
             tone: ToneParams::default(),
             deconv: crate::deconv::DeconvParams::default(),
@@ -569,6 +574,55 @@ mod tests {
         assert_eq!(a, b);
     }
 
+    /// A ramp recorded with the given shares instead of the built-in ones.
+    fn ramp_with(w: usize, h: usize, red: f32, blue: f32) -> Vec<f32> {
+        let mut px = Vec::new();
+        for _y in 0..h {
+            for x in 0..w {
+                let g = 0.02 + 0.88 * x as f32 / (w - 1) as f32;
+                px.extend_from_slice(&[g.powf(red), g, g.powf(blue)]);
+            }
+        }
+        px
+    }
+
+    fn with_film(mut p: ProcessParams, film: Option<[f32; 3]>) -> ProcessParams {
+        p.conversion.film_density = film;
+        p
+    }
+
+    /// The built-in shares given explicitly are the same conversion as `None`, bit for bit.
+    #[test]
+    fn the_built_in_shares_given_explicitly_are_the_same_as_none() {
+        let px = kodachrome_ramp(200, 4);
+        let none = super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, 1.0));
+        let some = super::normalise_positive(&px, &with_film(positive_params(ImageType::Kodachrome, 1.0), Some(super::KODACHROME_DENSITY)));
+        assert_eq!(none, some);
+    }
+
+    /// A film with other shares is neutral when they are given, and keeps its cast without them.
+    #[test]
+    fn a_film_with_other_shares_is_neutral_when_they_are_given() {
+        let (w, h) = (200, 4);
+        let px = ramp_with(w, h, 0.8, 0.6);
+        let on = super::normalise_positive(&px, &with_film(positive_params(ImageType::Kodachrome, 1.0), Some([0.8, 1.0, 0.6])));
+        for p in on.chunks_exact(3) {
+            assert!((p[0] - p[1]).abs() < 0.01 && (p[2] - p[1]).abs() < 0.01, "cast left: {p:?}");
+        }
+        let off = super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, 1.0));
+        let cast = off.chunks_exact(3).map(|p| (p[0] - p[1]).abs().max((p[2] - p[1]).abs())).fold(0.0f32, f32::max);
+        assert!(cast > 0.02, "test image has no cast: {cast}");
+    }
+
+    /// A share that is not a density (NaN, or no more than 0.05) falls back to the built-in one.
+    #[test]
+    fn a_share_that_is_not_a_density_falls_back_to_the_built_in() {
+        let px = kodachrome_ramp(200, 4);
+        let none = super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, 1.0));
+        let bad = super::normalise_positive(&px, &with_film(positive_params(ImageType::Kodachrome, 1.0), Some([f32::NAN, 1.0, 0.0])));
+        assert_eq!(none, bad);
+    }
+
     /// An empty Kodachrome picture has no range to measure and must not panic.
     #[test]
     fn an_empty_kodachrome_picture_does_not_panic() {
@@ -598,6 +652,7 @@ mod crosstalk_tests {
                 cast_fit: Some([[0.0, 1.0]; 3]),
                 region: None,
                 positive_range: None,
+                film_density: None,
             },
             tone: ToneParams::default(),
             deconv: crate::deconv::DeconvParams::default(),

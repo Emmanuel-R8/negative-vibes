@@ -22,6 +22,8 @@ pub struct Settings {
     pub film_base: Option<[f32; 3]>,
     pub d_max: Option<[f32; 3]>,
     pub cast_fit: Option<[[f32; 2]; 3]>,
+    /// Kodachrome's red and blue shares, measured from a roll's slides.
+    pub film_density: Option<[f32; 3]>,
     pub exposure: Option<f32>,
     pub cast_removal: Option<f32>,
     pub black_point: Option<f32>,
@@ -68,6 +70,7 @@ macro_rules! each_field {
             film_base,
             d_max,
             cast_fit,
+            film_density,
             exposure,
             cast_removal,
             black_point,
@@ -134,6 +137,9 @@ impl Settings {
         }
         if let Some(v) = self.cast_fit {
             p.conversion.cast_fit = Some(v);
+        }
+        if let Some(v) = self.film_density {
+            p.conversion.film_density = Some(v);
         }
         if let Some(v) = self.exposure {
             p.conversion.exposure = v;
@@ -252,6 +258,11 @@ impl Settings {
                 _ => None,
             },
             cast_fit: (old.conversion.cast_fit != new.conversion.cast_fit).then_some(new.conversion.cast_fit).flatten(),
+            // Going back to the built-in shares is recorded as those shares, not
+            // as nothing: an absent value means "not set here", so a roll or a
+            // frame that had set its own could not be taken back otherwise. The
+            // two render the same.
+            film_density: (old.conversion.film_density != new.conversion.film_density).then(|| new.conversion.film_density.unwrap_or(crate::conversion::KODACHROME_DENSITY)),
             exposure: chf(old.conversion.exposure, new.conversion.exposure),
             cast_removal: chf(old.conversion.cast_removal, new.conversion.cast_removal),
             black_point: chf(old.tone.black_point, new.tone.black_point),
@@ -385,6 +396,55 @@ mod tests {
         assert_eq!(back.conversion.exposure, 0.7);
         assert_eq!(back.tone.balance, [1.1, 1.0, 0.9]);
         assert_eq!(back.profile.id, new.profile.id);
+    }
+
+    /// Shares measured from a roll's slides are recorded and come back on apply.
+    #[test]
+    fn film_density_round_trips_through_diff_and_apply() {
+        let old = base();
+        let mut new = old.clone();
+        new.conversion.film_density = Some([0.85, 1.0, 0.72]);
+        let d = Settings::diff(&old, &new);
+        assert_eq!(d.film_density, Some([0.85, 1.0, 0.72]));
+        let mut back = old.clone();
+        d.apply_to(&mut back);
+        assert_eq!(back.conversion.film_density, Some([0.85, 1.0, 0.72]));
+    }
+
+    /// Going from the measured shares back to the built-in ones is an edit, and
+    /// it is recorded as the built-in values, which render the same.
+    #[test]
+    fn going_back_to_the_built_in_shares_is_recorded() {
+        let mut old = base();
+        old.conversion.film_density = Some([0.85, 1.0, 0.72]);
+        let new = base();
+        let d = Settings::diff(&old, &new);
+        assert!(!d.is_empty(), "the edit was lost");
+        assert_eq!(d.film_density, Some(crate::conversion::KODACHROME_DENSITY));
+        let mut p = old.clone();
+        d.apply_to(&mut p);
+        assert_eq!(p.conversion.film_density.unwrap_or(crate::conversion::KODACHROME_DENSITY), crate::conversion::KODACHROME_DENSITY);
+    }
+
+    #[test]
+    fn a_frames_film_density_wins_over_the_roll() {
+        let roll = Settings { film_density: Some([0.85, 1.0, 0.72]), ..Default::default() };
+        let frame = Settings { film_density: Some([0.9, 1.0, 0.7]), ..Default::default() };
+        let mut p = base();
+        roll.apply_to(&mut p);
+        frame.apply_to(&mut p);
+        assert_eq!(p.conversion.film_density, Some([0.9, 1.0, 0.7]));
+    }
+
+    /// Roll files written before the field existed have no `film_density`: they read as not set.
+    #[test]
+    fn json_without_the_field_reads_as_not_set() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.film_density, None);
+        let mut v = serde_json::to_value(&base().conversion).unwrap();
+        v.as_object_mut().unwrap().remove("film_density");
+        let c: crate::params::ConversionParams = serde_json::from_value(v).unwrap();
+        assert_eq!(c.film_density, None);
     }
 
     #[test]

@@ -11,6 +11,7 @@ mod deconv_psf;
 pub mod densitometer;
 pub mod detail;
 pub mod dust;
+pub mod film_colour;
 pub mod histogram;
 pub mod input;
 pub mod orient;
@@ -423,6 +424,7 @@ pub fn default_params_for(profile: &FilmProfile) -> ProcessParams {
             cast_fit: None,
             region: None,
             positive_range: None,
+            film_density: None,
         },
         tone: ToneParams::default(),
         deconv: deconv::DeconvParams::default(),
@@ -589,5 +591,37 @@ mod film_base_tests {
         for c in 0..3 {
             assert!((base[c] - 0.50).abs() < 1e-3, "channel {c}: base moved to {}", base[c]);
         }
+    }
+}
+
+#[cfg(test)]
+mod film_density_cache_tests {
+    use super::*;
+
+    /// A changed film density is a different conversion, so the cache converts
+    /// again; the same shares again come from the cache.
+    #[test]
+    fn a_changed_film_density_is_converted_again() {
+        let (w, h) = (64, 8);
+        let mut px = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let g = 0.1 + 0.8 * x as f32 / (w - 1) as f32;
+                px.extend_from_slice(&[g.powf(0.888), g, g.powf(0.687)]);
+            }
+        }
+        let proxy = Proxy::new(w, h, 1, px);
+        let mut p = default_params_for(&nv_film::builtin_profiles()[0]);
+        p.image_type = ImageType::Kodachrome;
+        let cache = RenderCache::default();
+
+        let before = render_cached(&proxy, &p, &cache);
+        assert_eq!(cache.conversions(), 1);
+        p.conversion.film_density = Some([0.85, 1.0, 0.72]);
+        let after = render_cached(&proxy, &p, &cache);
+        assert_eq!(cache.conversions(), 2, "a changed film density came from the cache");
+        assert_ne!(before.rgb, after.rgb);
+        render_cached(&proxy, &p, &cache);
+        assert_eq!(cache.conversions(), 2);
     }
 }

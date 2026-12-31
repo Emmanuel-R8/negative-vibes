@@ -81,6 +81,11 @@ pub struct ConversionParams {
     /// the whole picture so tiles of it agree. `None` measures the pixels it is given.
     #[serde(default)]
     pub positive_range: Option<[[f32; 2]; 3]>,
+    /// Red and blue density of a Kodachrome as shares of green, measured from a
+    /// group of its slides ([`crate::film_colour`]). `None` is the built-in
+    /// `KODACHROME_DENSITY` measured on eight Kodachromes.
+    #[serde(default)]
+    pub film_density: Option<[f32; 3]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
