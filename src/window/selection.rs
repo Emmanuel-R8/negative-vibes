@@ -68,6 +68,9 @@ impl Window {
                 action.set_enabled(count == 1);
             }
         }
+        // A saved zoom is for its own frame only.
+        self.drop_pending_view_unless(focus);
+        self.schedule_view_save();
     }
 
     pub(super) fn sync_list_selection(&self) {

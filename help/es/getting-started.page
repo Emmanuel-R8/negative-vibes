@@ -10,4 +10,6 @@
   <p>Usa el lápiz junto al nombre para cambiarlo. La carpeta .nvroll conserva su ubicación. Pulsa <key>Ctrl+O</key> para seleccionar la carpeta de un carrete guardado. Dos carretes con el mismo nombre reciben carpetas distintas.</p>
   <p>Elige el tipo de película, inserta el negativo y pulsa <gui>Vista previa</gui>. Marca el encuadre y pulsa <gui>Escanear</gui>. Si prefieres ir paso a paso, abre <gui>Escanear con el asistente…</gui> en el menú principal.</p>
   <p>También puedes elegir <gui>Abrir escaneos originales…</gui>. La aplicación copia las capturas a un carrete nuevo o al que acabas de crear si sigue vacío. Los archivos de origen se conservan.</p>
+  <p>El carrete se guarda solo mientras trabajas. Al volver a abrir la aplicación aparece el último carrete tal como lo dejaste: los mismos fotogramas seleccionados, la misma vista, zoom y página. También se conservan los pasos de deshacer de cada fotograma. Tus imágenes mantienen su aspecto cuando se actualiza la aplicación.</p>
+  <p>La lista de la izquierda muestra cada fotograma dos veces: tal como se escaneó y corregido.</p>
 </page>

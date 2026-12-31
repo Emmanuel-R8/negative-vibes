@@ -372,7 +372,7 @@ impl Window {
                     return false;
                 }
                 if let Some(roll) = imp.roll.borrow_mut().as_mut() {
-                    roll.settings.process.merge(&Settings { image_type: Some(t), profile: Some(profile.id.clone()), ..Default::default() });
+                    roll.settings.process.merge(&Settings { image_type: Some(t), profile: Some(profile.id.clone()), film: Some(profile.clone()), ..Default::default() });
                     roll.film_stock = (profile.vendor != "Generic").then(|| format!("{} {}", profile.vendor, profile.name));
                 }
                 self.schedule_autosave();

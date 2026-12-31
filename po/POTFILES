@@ -24,6 +24,7 @@ src/window/preferences_ui.rs
 src/window/rolls.rs
 src/window/scan_settings.rs
 src/window/selection.rs
+src/window/session_ui.rs
 src/window/settings.rs
 src/window/suggest_ui.rs
 src/window/tone_ui.rs

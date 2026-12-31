@@ -70,6 +70,7 @@ mod imp {
             app.set_accels_for_action("win.delete-frame", &["Delete"]);
             app.set_accels_for_action("win.duplicate-frame", &["<Ctrl>d"]);
             window.present();
+            window.reopen_last_roll();
             if let Some(limit) = std::env::var("NV_DEBUG_MINWIDTH").ok().and_then(|v| v.parse().ok()) {
                 let w = window.clone();
                 glib::timeout_add_local_once(std::time::Duration::from_millis(2500), move || {

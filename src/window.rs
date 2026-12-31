@@ -247,15 +247,23 @@ pub(crate) mod imp {
         /// The device's holder moves by hand between frames.
         pub manual_advance: Cell<bool>,
         pub autosave_id: RefCell<Option<glib::SourceId>>,
-        /// Sidebar thumbnails by frame number.
-        pub thumbs: RefCell<std::collections::HashMap<u32, gtk::gdk::Texture>>,
+        /// Sidebar pictures by frame number: as scanned, and corrected.
+        pub thumbs: RefCell<std::collections::HashMap<u32, super::frames::FrameThumb>>,
         /// Refresh the affected pictures without replacing list rows. GTK
         /// uses those rows to hold keyboard focus and the Shift range anchor.
-        pub thumb_widgets: RefCell<std::collections::HashMap<u32, (gtk::Picture, gtk::Image)>>,
+        pub thumb_widgets: RefCell<std::collections::HashMap<u32, super::frames::RowPictures>>,
         pub thumb_version: RefCell<std::collections::HashMap<u32, u64>>,
         pub dirty_thumbs: RefCell<std::collections::BTreeSet<u32>>,
-        /// Frames whose sidebar thumbnail shows the negative as scanned, not the positive.
-        pub thumb_negative: RefCell<std::collections::HashSet<u32>>,
+        /// Inspector stack and its tab buttons in page order, for restoring the page.
+        pub inspector_stack: RefCell<Option<gtk::Stack>>,
+        pub inspector_tabs: RefCell<Vec<gtk::ToggleButton>>,
+        /// Colour channel and wheel region buttons, in index order.
+        pub curve_tabs: RefCell<Vec<gtk::ToggleButton>>,
+        pub wheel_tabs: RefCell<Vec<gtk::ToggleButton>>,
+        /// A saved zoom waiting for its frame's picture to load.
+        pub pending_view: RefCell<Option<super::session_ui::PendingView>>,
+        /// The view is written a moment after a change that did not edit the roll.
+        pub view_save_id: RefCell<Option<glib::SourceId>>,
 
         // ── Zoom ──────────────────────────────────────────────────────────
         /// Display scale; `None` fits the image to the window.
@@ -371,6 +379,7 @@ mod render;
 mod rolls;
 mod scan_settings;
 mod selection;
+mod session_ui;
 mod settings;
 mod suggest_ui;
 mod tone_ui;
@@ -378,6 +387,7 @@ mod tone_ui;
 mod workflow_tests;
 mod zoom;
 
+use crate::session;
 use adw::prelude::*;
 use adw::subclass::prelude::ObjectSubclassIsExt;
 use gtk::gdk;
@@ -404,9 +414,16 @@ impl Window {
     // ── Build ─────────────────────────────────────────────────────────────────
 
     fn build_ui(&self) {
-        // NV_WINDOW_SIZE=WxH starts the window at that size, to check narrow layouts.
-        let (dw, dh) = std::env::var("NV_WINDOW_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((1280, 800));
+        // NV_WINDOW_SIZE=WxH starts the window at that size, to check narrow layouts. Otherwise
+        // the size and maximised state of last time, unless that is too small to lay out.
+        let env_size: Option<(i32, i32)> = std::env::var("NV_WINDOW_SIZE").ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))));
+        let saved = if env_size.is_none() { session::load_window() } else { session::WindowSession::default() };
+        let usable = saved.width >= 360 && saved.height >= 300;
+        let (dw, dh) = env_size.unwrap_or(if usable { (saved.width, saved.height) } else { (1280, 800) });
         self.set_default_size(dw, dh);
+        if saved.maximised && env_size.is_none() {
+            self.maximize();
+        }
 
         // ── Header bar ────────────────────────────────────────────────────
         let header = adw::HeaderBar::new();
@@ -892,6 +909,13 @@ impl Window {
         sidebar_btn.bind_property("active", &outer_split, "show-sidebar").sync_create().bidirectional().build();
 
         inspector_btn.bind_property("active", &inner_split, "show-sidebar").sync_create().bidirectional().build();
+        // The panels as they were last time (a narrow window still collapses them by itself).
+        if let Some(shown) = saved.frames_shown {
+            sidebar_btn.set_active(shown);
+        }
+        if let Some(shown) = saved.inspector_shown {
+            inspector_btn.set_active(shown);
+        }
         self.setup_chrome(&sidebar_btn, &inspector_btn);
 
         let win_weak = self.downgrade();
@@ -1001,6 +1025,7 @@ impl Window {
                 if win.exports_active() {
                     win.show_toast(tr("Wait for the current export or upload to finish before closing."));
                 } else {
+                    win.save_window_session();
                     return glib::Propagation::Proceed;
                 }
                 return glib::Propagation::Stop;
@@ -1521,7 +1546,8 @@ impl Window {
         // translated labels at the minimum inspector width.
         let tabs = gtk::Grid::builder().column_homogeneous(true).row_spacing(3).column_spacing(3).margin_start(8).margin_end(8).margin_bottom(4).build();
         let mut first: Option<gtk::ToggleButton> = None;
-        for (i, key) in ["conversion", "tone", "detail", "scan"].into_iter().enumerate() {
+        let mut page_tabs = Vec::new();
+        for (i, key) in session_ui::PAGES.into_iter().enumerate() {
             let page = insp_stack.child_by_name(key).unwrap();
             let button = gtk::ToggleButton::with_label(&insp_stack.page(&page).title().unwrap());
             button.set_group(first.as_ref());
@@ -1530,15 +1556,22 @@ impl Window {
                 first = Some(button.clone());
             }
             let stack = insp_stack.downgrade();
+            let weak = self.downgrade();
             button.connect_toggled(move |b| {
                 if b.is_active()
                     && let Some(stack) = stack.upgrade()
                 {
                     stack.set_visible_child_name(key);
+                    if let Some(win) = weak.upgrade() {
+                        win.schedule_view_save();
+                    }
                 }
             });
             tabs.attach(&button, (i % 2) as i32, (i / 2) as i32, 1, 1);
+            page_tabs.push(button);
         }
+        *self.imp().inspector_tabs.borrow_mut() = page_tabs;
+        *self.imp().inspector_stack.borrow_mut() = Some(insp_stack.clone());
         chrome::let_buttons_shrink(&tabs);
         inspector_box.append(&tabs);
         inspector_box.append(&insp_stack);
@@ -1683,6 +1716,7 @@ impl Window {
                 if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
                     roll.settings.process.image_type = Some(new_params.image_type);
                     roll.settings.process.profile = Some(new_params.profile.id.clone());
+                    roll.settings.process.film = Some(new_params.profile.clone());
                     self.schedule_autosave();
                 }
                 self.update_scan_size();
@@ -2498,7 +2532,8 @@ impl Window {
                     }
                     let unreachable = std::mem::take(&mut *self.imp().unreachable_scanners.borrow_mut());
                     self.show_no_scanner(&unreachable);
-                    if !self.has_image() {
+                    // A frame that is loading has its canvas page already; a status page must not replace it.
+                    if !self.shows_frame() {
                         self.set_page("no-scanner");
                     }
                     *self.imp().scan_state.borrow_mut() = ScanUiState::NoScanner;
@@ -2976,6 +3011,7 @@ impl Window {
             return None;
         }
         self.save_histories(&root);
+        self.save_roll_session(&root);
         Some(())
     }
 

@@ -274,6 +274,8 @@ pub fn run(args: RenderArgs) -> anyhow::Result<()> {
         // this command exists to show what the window would show.
         colour: nv_process::ColourParams { acr: args.vibrance.unwrap_or_else(|| nv_process::default_vibrance(image_type)), ..Default::default() },
         input,
+        // A fresh render is the current look; nothing is saved from it as a roll.
+        look: nv_process::params::LOOK_VERSION,
     };
 
     // Auto levels first, as the window does, then let any tone option given on

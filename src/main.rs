@@ -8,6 +8,7 @@ mod export_queue;
 mod google;
 mod immich;
 mod prefs;
+mod session;
 mod window;
 
 use application::Application;

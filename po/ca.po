@@ -1247,8 +1247,11 @@ msgstr "Cal un escaneig a 3600 ppp, la resolució a què es va mesurar el desenf
 msgid "Needs rescan"
 msgstr "Cal tornar a escanejar"
 
-msgid "Neg"
-msgstr "Neg."
+msgid "As scanned"
+msgstr "Tal com es va escanejar"
+
+msgid "Corrected"
+msgstr "Corregida"
 
 msgid "Negative Vibes can only use scanners you allow. Choose your film scanner to get started."
 msgstr "Tria l’escàner de pel·lícula per donar-hi accés al Negative Vibes i començar."
@@ -1940,9 +1943,6 @@ msgstr "Mostra o amaga l’inspector"
 msgid "Show the Scan a Roll Guide"
 msgstr "Mostra l’assistent d’escaneig"
 
-msgid "Show the negative as scanned instead of the picture"
-msgstr "Mostra el negatiu tal com es va escanejar"
-
 msgid "Shown at 1:1 and applied in exports; too slow for the whole-frame preview"
 msgstr "Es mostra al 100 % i s’aplica en exportar. La vista prèvia completa l’omet per rendiment."
 
@@ -2431,3 +2431,9 @@ msgstr "Els nivells d’aquesta imatge no estan ajustats. Voleu ajustar-los auto
 
 msgid "Dismiss"
 msgstr "Descarta"
+
+msgid "The last roll could not be found"
+msgstr "No es pot trobar l’últim rodet"
+
+msgid "This roll was made with a newer version. It may look different here."
+msgstr "Aquest rodet es va fer amb una versió més recent. Aquí pot veure’s diferent."

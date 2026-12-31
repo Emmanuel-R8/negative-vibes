@@ -78,7 +78,8 @@ impl Window {
         if let Some(b) = self.imp().next_frame_btn.borrow().as_ref() {
             b.set_visible(manual);
         }
-        if !self.has_image() {
+        // Like the no-scanner answer: a frame on the canvas, loaded or loading, keeps its page.
+        if !self.shows_frame() {
             self.set_page("insert-film");
         }
         self.imp().scanner_name.replace(format!("{} {}", first.vendor, first.model).trim().to_owned());

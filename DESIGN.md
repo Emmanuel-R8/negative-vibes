@@ -455,6 +455,7 @@ Roll 2026-10-06 21-04-12.nvroll/
 │  └─ frame-01.prev.tif   the preview scan the frame was cut from
 ├─ thumbs/                small thumbnails (rebuildable)
 ├─ history.json           undo history, the last 30 steps per frame
+├─ session.json           where the person was: selection, view, zoom, page, closed suggestions
 ├─ exports.json           what was exported, where
 └─ google-photos.json     the roll's album (only if uploaded)
 ```
@@ -463,6 +464,25 @@ New rolls are made in `~/Pictures/Negative Vibes/` (the Pictures folder of the u
 the date and time; **Open Roll…** opens one from anywhere. Exports go to the output folder from
 the preferences (default `~/Pictures/Scans/<roll>`), not into the roll. Rolls save themselves
 (§6.4).
+
+**A saved roll keeps its look.** The same roll must show the same picture in any later version, so
+everything a render depends on is either in the roll or pinned:
+
+- The scan is never changed, and scanner and film profiles are stored whole, not by name, so
+  editing or deleting one later does not reach old rolls.
+- `Settings.look` is the version of what the settings render to (`nv_process::LOOK_VERSION`). A
+  change to the pipeline or to a default that alters the picture for the same settings raises it
+  and keeps the old behaviour for lower versions. New rolls take the newest; a roll without one
+  means 1. `crates/nv-process/tests/look_versions.rs` pins what version 1 renders for every film
+  type, with a tolerance of one 8-bit level. It uses small synthetic pictures without dust removal
+  or deblurring; the golden images (§11.1) cover real scans.
+
+**A session comes back as it was.** `session.json` holds the selection, preview or scan view,
+scope, zoom and position, inspector page and closed suggestions of a roll. It is separate from
+`roll.json` because losing it costs a place, not an edit. `window.json`, beside the preferences,
+holds the last roll and the window's size and panels; the last roll opens at start. Not restored:
+the canvas tool (the first click must not edit by surprise), undo of edits made to several frames
+at once, and a scan or export in progress.
 
 ### 6.3 Raw file format
 
@@ -620,7 +640,7 @@ only when asked; undo works as for any edit.
   encoded luminance by more than 0.05 on average.
 - The colour goes to the scope in use (roll or frame), the levels always to the frame. Nothing is
   offered while several frames are selected. A frame that
-  was answered is not asked about again while the application runs; this is not saved.
+  was answered is not asked about again; the roll's `session.json` remembers it.
 
 **Film profiles** (`nv-film`) are an open JSON format (id, vendor, name, ISO, kind, base,
 gamma, maximum density, crosstalk, curve, and `measured_on`). Built in: Generic colour negative,
@@ -1012,7 +1032,8 @@ the bottom. The Scan a Roll guide docks beside the picture in a third split view
   menu, the **Scan** split button (Scan Selected Frames, Scan All Frames, Scan Raw Only), Export,
   the export queue, Open Roll and the inspector toggle. Undo and redo are actions (Ctrl+Z,
   Ctrl+Y), not header buttons.
-- **Frames sidebar:** frame thumbnails with number, state and keep/reject; Add Frame, Detect
+- **Frames sidebar:** for each frame the picture as scanned beside the corrected one, with number,
+  state and keep/reject; Add Frame, Detect
   Frames, or **Next Frame** on a manual-advance scanner.
 - **Canvas:** a custom widget with zoom and pan, the frame rectangle with handles (Shift locks
   the aspect), the pipettes, the densitometer, dust marks, brush strokes and the HQ view.
@@ -1455,6 +1476,7 @@ Conventions:
 - **Commits:** imperative subject, a body that explains why, and measurements for anything that
   touches the pipeline or acquisition.
 - **Versioned formats** (`roll.json`, film profiles) change only with a schema bump.
+- **What saved settings render to** changes only with a new `LOOK_VERSION` that keeps the old one (§6.2).
 - **Development builds** use the `.Devel` application ID so they install next to a release.
 
 ---

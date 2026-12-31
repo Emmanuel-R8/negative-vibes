@@ -1,6 +1,20 @@
 use nv_film::FilmProfile;
 use serde::{Deserialize, Serialize};
 
+/// The version of what given settings render to. Rolls record the version they
+/// were made with, so any change to the pipeline or its defaults that alters the
+/// picture for the same settings must raise it and keep the old behaviour for
+/// lower versions. Settings without a version were made before it was recorded
+/// and mean version 1. No code branches on it yet: only version 1 exists, and a
+/// version above this one renders as the newest known.
+pub const LOOK_VERSION: u32 = 1;
+
+/// A missing `look` means version 1, never [`LOOK_VERSION`]: whatever was
+/// saved before versions existed must keep rendering as it did.
+fn default_look() -> u32 {
+    1
+}
+
 pub use crate::curves::{Curve, Curves};
 pub use crate::deconv::DeconvParams;
 pub use crate::detail::DetailParams;
@@ -115,6 +129,9 @@ pub struct ProcessParams {
     /// The scanner's IT8 profile, for slides (F§11).
     #[serde(default)]
     pub input: Option<crate::input::InputProfile>,
+    /// The [`LOOK_VERSION`] these settings render to.
+    #[serde(default = "default_look")]
+    pub look: u32,
 }
 
 impl ProcessParams {

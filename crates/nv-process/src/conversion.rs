@@ -433,6 +433,7 @@ mod tests {
             detail: Default::default(),
             colour: Default::default(),
             input: None,
+            look: 1,
         }
     }
 
@@ -604,6 +605,7 @@ mod crosstalk_tests {
             detail: Default::default(),
             colour: Default::default(),
             input: None,
+            look: 1,
         }
     }
 

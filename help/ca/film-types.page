@@ -9,5 +9,5 @@
   <p>Fes servir <gui>Negatiu en color</gui> per a una tira amb màscara taronja i <gui>Negatiu en blanc i negre</gui> per als negatius monocroms. Una diapositiva ja mostra l’escena en positiu. Tria Kodachrome si la pel·lícula està identificada així.</p>
   <p>A <gui>Conversió</gui>, selecciona el perfil de pel·lícula si el coneixes. El perfil genèric serveix com a punt de partida. La captura i la neteja per infraroigs requereixen <gui>Negatiu en color</gui>. Per als altres tipus, tria la neteja per programari.</p>
   <p>Els escanejos de Kodachrome surten massa blaus. <gui>Elimina la dominant</gui> ho corregeix. Posa <gui>Perfil de l’escàner</gui> a <gui>Cap</gui>, tret que el perfil s’hagi fet amb una carta Kodachrome.</p>
-  <p>Una barra sobre la imatge proposa corregir el color o els nivells quan sembla necessari. Res no canvia fins que prems <gui>Aplica</gui>, i ho pots desfer. Si tanques la barra, no torna a preguntar per aquell fotograma fins que reiniciïs l’aplicació.</p>
+  <p>Una barra sobre la imatge proposa corregir el color o els nivells quan sembla necessari. Res no canvia fins que prems <gui>Aplica</gui>, i ho pots desfer. Si tanques la barra, no torna a preguntar per aquell fotograma.</p>
 </page>

@@ -58,19 +58,30 @@ impl Window {
         }
     }
 
-    /// Set the zoom (`None` = fit), keeping the middle of the view in place.
+    /// The middle of the view as fractions of the picture, while the canvas exists.
+    pub(super) fn view_centre(&self) -> Option<[f64; 2]> {
+        let scroll = self.imp().canvas_scroll.borrow().clone()?;
+        let (h, v) = (scroll.hadjustment(), scroll.vadjustment());
+        Some([(h.value() + h.page_size() / 2.0) / h.upper().max(1.0), (v.value() + v.page_size() / 2.0) / v.upper().max(1.0)])
+    }
+
+    /// Set the zoom (`None` = fit), keeping the middle of the view in place. A zoom the person
+    /// sets replaces a saved one that still waits for its picture.
     pub(super) fn set_zoom(&self, zoom: Option<f64>) {
+        *self.imp().pending_view.borrow_mut() = None;
+        let centre = self.view_centre().filter(|_| zoom.is_some());
+        self.show_view(zoom, centre);
+        self.schedule_view_save();
+    }
+
+    /// Apply a zoom and put the view's middle at `centre` (a zoom is needed for a centre).
+    pub(super) fn show_view(&self, zoom: Option<f64>, centre: Option<[f64; 2]>) {
         let imp = self.imp();
         let scroll = imp.canvas_scroll.borrow().clone();
-        let centre = scroll.as_ref().map(|s| {
-            let (h, v) = (s.hadjustment(), s.vadjustment());
-            ((h.value() + h.page_size() / 2.0) / h.upper().max(1.0), (v.value() + v.page_size() / 2.0) / v.upper().max(1.0))
-        });
-
         imp.zoom.set(zoom);
         self.apply_zoom();
 
-        if let (Some(scroll), Some((cx, cy)), Some(_)) = (scroll, centre, zoom) {
+        if let (Some(scroll), Some([cx, cy]), Some(_)) = (scroll, centre, zoom) {
             // The adjustments only learn their new range after the next layout.
             glib::timeout_add_local_once(Duration::from_millis(40), move || {
                 let (h, v) = (scroll.hadjustment(), scroll.vadjustment());

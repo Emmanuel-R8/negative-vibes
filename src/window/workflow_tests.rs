@@ -64,6 +64,9 @@ fn edit_selection_during_scan_and_switch_rolls() {
     snapshot(&win, "start");
     imp.image_type_row.borrow().as_ref().unwrap().set_selected(1);
     assert_eq!(win.effective_params(1).image_type, nv_process::params::ImageType::BwNegative);
+    // The whole film profile, so editing it later leaves this roll alone.
+    let film = imp.roll.borrow().as_ref().unwrap().settings.process.film.clone();
+    assert_eq!(film.map(|f| f.id), Some(win.effective_params(1).profile.id));
     for idx in 1..=3 {
         win.start_preview();
         assert_eq!(imp.scan_target.get(), Some(idx));
@@ -121,11 +124,11 @@ fn edit_selection_during_scan_and_switch_rolls() {
             assert_eq!(win.effective_params(1).conversion.exposure, 1.25);
             snapshot(&win, "scanning");
         }
-        let first = imp.thumb_widgets.borrow()[&1].0.clone();
+        let first = imp.thumb_widgets.borrow()[&1].corrected.0.clone();
         win.handle_scan_event(ScanEvent::ScanDone);
         wait_for(|| !imp.busy.get());
         if idx == 3 {
-            assert_eq!(imp.thumb_widgets.borrow()[&1].0, first);
+            assert_eq!(imp.thumb_widgets.borrow()[&1].corrected.0, first);
             assert_eq!(imp.scan_target.get(), None);
         }
     }
@@ -156,6 +159,9 @@ fn edit_selection_during_scan_and_switch_rolls() {
     assert_eq!(win.effective_params(2).conversion.exposure, 1.25);
     assert_eq!(win.orientation_of(3).rotation, 0);
     assert_eq!(win.frame_metadata(1, &win.export_settings()).1.scanner, "Plustek OpticFilm 8200i");
+    // The roll reopens with its saved selection of two frames, and copy-look needs one.
+    win.select_frame(1);
+    wait_for(|| win.has_image());
     gio::prelude::ActionGroupExt::activate_action(&win, "copy-look", None);
     win.select_frame(3);
     wait_for(|| win.has_image());
@@ -168,6 +174,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     if let Some(split) = imp.inner_split.borrow().as_ref() {
         split.set_show_sidebar(true);
     }
+    check_session(&win);
     snapshot(&win, "editing");
     for name in ["immich", "new-roll", "rename-roll", "rename-frame", "selection-metadata", "metadata", "export", "preferences"] {
         gio::prelude::ActionGroupExt::activate_action(&win, name, None);
@@ -637,4 +644,168 @@ fn check_scanner_picker(win: &Window) {
     assert_eq!(win.scan_dpi(), 3600);
     assert_eq!(win.preview_dpi(), 900);
     assert!(win.imp().manual_advance.get() && win.imp().device_ir.get());
+}
+
+/// The pixels of a sidebar picture, for comparing two of them.
+fn texture_bytes(texture: &gtk::gdk::Texture) -> Vec<u8> {
+    let (w, h) = (texture.width() as usize, texture.height() as usize);
+    let mut data = vec![0u8; w * h * 4];
+    texture.download(&mut data, w * 4);
+    data
+}
+
+/// The view of a roll comes back after a trip to another roll, and the other roll's folder
+/// receives none of it. Also: a scanner answer that arrives while a picture loads keeps the canvas.
+fn check_session(win: &Window) {
+    let imp = win.imp();
+    let home = imp.roll_root.borrow().clone().expect("a roll is open");
+    let parent = home.parent().expect("a roll folder sits in a parent folder").to_owned();
+    let key_home = |idx: u32| (Some(home.clone()), idx);
+    let frame_two = win.frame_id(2).expect("frame 2 exists");
+
+    // Frame 2 on its preview, with a suggestion closed, at 200 %, on the tone page.
+    win.select_frame(2);
+    wait_for(|| win.has_image());
+    gio::prelude::ActionGroupExt::activate_action(win, "toggle-view", None);
+    wait_for(|| win.has_image());
+    assert!(imp.preview_view.borrow().contains(&2), "frame 2 shows its preview");
+    imp.suggest_closed.borrow_mut().insert(key_home(2));
+    win.set_scope(imp::Scope::Frame);
+    win.set_zoom(Some(2.0));
+    imp.curve_tabs.borrow()[2].set_active(true);
+    imp.wheel_tabs.borrow()[2].set_active(true);
+    imp.inspector_tabs.borrow()[1].set_active(true);
+    assert_eq!(imp.zoom.get(), Some(2.0));
+
+    // Another roll: the view of this one is saved, and the other one gets none of it.
+    assert!(win.create_named_roll(&parent, "Sessió", false));
+    let other = imp.roll_root.borrow().clone().expect("the new roll is open");
+    let saved = session::load_roll(&home);
+    assert_eq!(saved.selected, vec![frame_two.clone()]);
+    assert_eq!(saved.focused.as_deref(), Some(frame_two.as_str()));
+    assert_eq!(saved.preview_view, vec![frame_two.clone()]);
+    assert_eq!(saved.suggest_closed, vec![frame_two.clone()]);
+    assert_eq!((saved.scope.as_str(), saved.zoom, saved.page.as_str()), ("frame", Some(2.0), "tone"));
+    assert_eq!((saved.curve_channel, saved.wheel_region), (2, 2));
+
+    // Back home from disk: the picture is loaded again and everything is restored.
+    win.open_roll_at(&home);
+    wait_for(|| win.has_image());
+    assert_eq!(win.selected_indices(), [2]);
+    assert_eq!(win.selected(), Some(2));
+    assert!(imp.preview_view.borrow().contains(&2));
+    wait_for(|| imp.zoom.get() == Some(2.0));
+    assert_eq!(imp.inspector_stack.borrow().as_ref().and_then(|s| s.visible_child_name()).as_deref(), Some("tone"));
+    assert!(imp.inspector_tabs.borrow()[1].is_active());
+    assert!(imp.curve_tabs.borrow()[2].is_active());
+    assert!(imp.wheel_tabs.borrow()[2].is_active());
+    assert_eq!((imp.curve_channel.get(), imp.wheel_region.get()), (2, 2));
+    assert!(imp.suggest_closed.borrow().contains(&key_home(2)));
+    assert!(imp.scope.get() == imp::Scope::Frame);
+    assert_eq!(imp.roll.borrow().as_ref().unwrap().settings.process.look, Some(1));
+    assert_eq!(RollStore::open(&other).unwrap().roll.settings.process.look, Some(1));
+    let theirs = session::load_roll(&other);
+    assert!(theirs.selected.is_empty() && theirs.focused.is_none() && theirs.preview_view.is_empty());
+    assert!(theirs.suggest_closed.is_empty() && theirs.zoom.is_none());
+
+    // Memory cleared, then reopened from disk: the closed suggestion comes back.
+    win.open_roll_at(&other);
+    imp.suggest_closed.borrow_mut().clear();
+    win.open_roll_at(&home);
+    assert!(imp.suggest_closed.borrow().contains(&key_home(2)));
+    wait_for(|| win.has_image());
+
+    // A scanner answer while the picture is still loading: the canvas stays.
+    win.open_roll_at(&other);
+    win.open_roll_at(&home);
+    win.handle_scan_event(ScanEvent::DeviceList(Vec::new()));
+    assert_eq!(imp.main_stack.borrow().as_ref().and_then(|s| s.visible_child_name()).as_deref(), Some("canvas"));
+    wait_for(|| win.has_image());
+    assert_eq!(imp.main_stack.borrow().as_ref().and_then(|s| s.visible_child_name()).as_deref(), Some("canvas"));
+    imp.scan_state.replace(imp::ScanUiState::Ready { device_name: "test:0".into() });
+
+    // Frame 1 has a preview and a scan: its two sidebar pictures exist and differ.
+    wait_for(|| imp.thumbs.borrow().get(&1).is_some_and(|t| t.scanned.is_some() && t.corrected.is_some()));
+    let thumb = imp.thumbs.borrow()[&1].clone();
+    assert_ne!(texture_bytes(thumb.scanned.as_ref().unwrap()), texture_bytes(thumb.corrected.as_ref().unwrap()));
+    snapshot(win, "thumbnails");
+    check_session_edges(win, &home, &other);
+}
+
+/// Leaving a roll at awkward moments keeps its view too, and the last roll
+/// comes back by itself.
+fn check_session_edges(win: &Window, home: &std::path::Path, other: &std::path::Path) {
+    let imp = win.imp();
+    let page = || imp.main_stack.borrow().as_ref().and_then(|s| s.visible_child_name()).map(|n| n.to_string());
+    let mut wrong: Vec<&str> = Vec::new();
+
+    // The place in a picture larger than the window.
+    win.set_zoom(Some(30.0));
+    let scroll = imp.canvas_scroll.borrow().clone().unwrap();
+    wait_for(|| scroll.hadjustment().upper() > scroll.hadjustment().page_size() * 1.5);
+    let pause = |ms: u64| {
+        let start = Instant::now();
+        wait_for(|| start.elapsed() > Duration::from_millis(ms));
+    };
+    pause(200);
+    let (h, v) = (scroll.hadjustment(), scroll.vadjustment());
+    h.set_value(h.upper() * 0.1);
+    v.set_value(v.upper() * 0.4);
+    let place = win.view_centre().unwrap();
+    win.open_roll_at(other);
+    win.open_roll_at(home);
+    // Left again before its picture has loaded.
+    win.open_roll_at(other);
+    if session::load_roll(home).zoom != Some(30.0) {
+        wrong.push("the zoom was lost by leaving before the picture loaded");
+        let mut again = session::load_roll(home);
+        (again.zoom, again.centre) = (Some(30.0), Some(place));
+        session::save_roll(home, &again).unwrap();
+    }
+    win.open_roll_at(home);
+    wait_for(|| win.has_image() && imp.zoom.get() == Some(30.0));
+    pause(300);
+    let back = win.view_centre().unwrap();
+    if place.iter().zip(back).any(|(a, b)| (a - b).abs() > 0.02) {
+        eprintln!("place {place:?} came back as {back:?}");
+        wrong.push("the place in the picture moved");
+    }
+    win.set_zoom(None);
+
+    // Nothing selected: a closed suggestion is still remembered.
+    win.select_only(None);
+    win.sync_list_selection();
+    win.open_roll_at(other);
+    imp.suggest_closed.borrow_mut().clear();
+    win.open_roll_at(home);
+    if !imp.suggest_closed.borrow().contains(&(Some(home.to_owned()), 2)) {
+        wrong.push("a closed suggestion was lost with nothing selected");
+    }
+    assert!(win.selected().is_some(), "a frame is shown when none was selected");
+    wait_for(|| win.has_image());
+
+    // A frame with no picture yet has nothing to protect from the scanner's page.
+    win.add_frame();
+    win.set_page("insert-film");
+    win.handle_scan_event(ScanEvent::DeviceList(Vec::new()));
+    if page().as_deref() != Some("no-scanner") {
+        wrong.push("an empty frame hid the scanner's page");
+    }
+    imp.scan_state.replace(imp::ScanUiState::Ready { device_name: "test:0".into() });
+
+    // What the application does at start.
+    win.open_roll_at(other);
+    win.open_roll_at(home);
+    wait_for(|| session::load_window().last_roll.as_deref() == Some(home));
+    imp.roll_root.replace(None);
+    imp.roll.replace(None);
+    win.reopen_last_roll();
+    assert_eq!(imp.roll_root.borrow().as_deref(), Some(home), "the last roll did not open");
+    let (w, h) = win.default_size();
+    let saved = session::load_window();
+    if (saved.width, saved.height) != (w, h) {
+        eprintln!("window {w}x{h} saved as {}x{}", saved.width, saved.height);
+        wrong.push("the window's own size was not what was saved");
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

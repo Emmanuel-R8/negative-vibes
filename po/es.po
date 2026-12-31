@@ -1247,8 +1247,11 @@ msgstr "Requiere un escaneo a 3600 ppp, la resolución a la que se midió el des
 msgid "Needs rescan"
 msgstr "Hay que volver a escanear"
 
-msgid "Neg"
-msgstr "Neg."
+msgid "As scanned"
+msgstr "Tal como se escaneó"
+
+msgid "Corrected"
+msgstr "Corregida"
 
 msgid "Negative Vibes can only use scanners you allow. Choose your film scanner to get started."
 msgstr "Elige tu escáner de película para dar acceso a Negative Vibes y empezar."
@@ -1940,9 +1943,6 @@ msgstr "Mostrar u ocultar el inspector"
 msgid "Show the Scan a Roll Guide"
 msgstr "Mostrar el asistente de escaneo"
 
-msgid "Show the negative as scanned instead of the picture"
-msgstr "Mostrar el negativo tal como se escaneó"
-
 msgid "Shown at 1:1 and applied in exports; too slow for the whole-frame preview"
 msgstr "Se muestra al 100 % y se aplica al exportar. La vista previa completa lo omite por rendimiento."
 
@@ -2431,3 +2431,9 @@ msgstr "Los niveles de esta imagen no están ajustados. ¿Ajustarlos automática
 
 msgid "Dismiss"
 msgstr "Descartar"
+
+msgid "The last roll could not be found"
+msgstr "No se encuentra el último carrete"
+
+msgid "This roll was made with a newer version. It may look different here."
+msgstr "Este carrete se hizo con una versión más reciente. Puede verse distinto aquí."

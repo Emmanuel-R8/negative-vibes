@@ -46,6 +46,7 @@ impl Window {
 
         let tabs = gtk::Box::builder().css_classes(["linked"]).homogeneous(true).build();
         let mut first: Option<gtk::ToggleButton> = None;
+        let mut region_tabs = Vec::new();
         for (i, name) in REGIONS.map(tr).iter().enumerate() {
             let b = gtk::ToggleButton::builder().label(*name).active(i == 1).build();
             if let Some(f) = &first {
@@ -57,13 +58,16 @@ impl Window {
             b.connect_toggled(move |b| {
                 if let (true, Some(win)) = (b.is_active(), weak.upgrade()) {
                     win.imp().wheel_region.set(i);
+                    win.schedule_view_save();
                     if let Some(a) = win.imp().wheel_area.borrow().as_ref() {
                         a.queue_draw();
                     }
                 }
             });
             tabs.append(&b);
+            region_tabs.push(b);
         }
+        *self.imp().wheel_tabs.borrow_mut() = region_tabs;
         super::chrome::let_buttons_shrink(&tabs);
         root.append(&tabs);
 

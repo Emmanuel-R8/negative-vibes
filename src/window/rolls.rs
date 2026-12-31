@@ -28,6 +28,8 @@ impl Window {
         if let Some(id) = self.imp().autosave_id.take() {
             id.remove();
         }
+        // The save below writes the view as it is now; a pending write must not follow the switch.
+        self.cancel_view_save();
         self.imp().roll_root.borrow().is_none() || self.save_roll().is_some()
     }
 
@@ -146,11 +148,13 @@ impl Window {
             if let Some(profile) = prefs.scanner_profile.as_deref().and_then(|n| nv_calibrate::load_profile(n).ok()) {
                 settings.process.input = Some(profile);
             }
+            settings.process.look = Some(nv_process::params::LOOK_VERSION);
             if self.imp().roll.borrow().is_none()
                 && let Some(params) = self.imp().proc_params.borrow().as_ref()
             {
                 settings.process.image_type = Some(params.image_type);
                 settings.process.profile = Some(params.profile.id.clone());
+                settings.process.film = Some(params.profile.clone());
             }
             store.save()?;
             Ok(store)
@@ -168,7 +172,7 @@ impl Window {
         }
     }
 
-    fn switch_roll(&self, roll: Roll, root: PathBuf, automatic: bool) {
+    fn switch_roll(&self, mut roll: Roll, root: PathBuf, automatic: bool) {
         let imp = self.imp();
         if !automatic {
             self.end_batch();
@@ -188,8 +192,15 @@ impl Window {
         imp.histories.replace(Self::load_histories(&root));
         imp.history.replace(Default::default());
         imp.history_key.set(0);
+        // A roll without a look version was made before versions existed: that is version 1.
+        let look = *roll.settings.process.look.get_or_insert(1);
+        if look > nv_process::params::LOOK_VERSION {
+            self.show_toast(tr("This roll was made with a newer version. It may look different here."));
+        }
         imp.roll.replace(Some(roll));
         imp.roll_root.replace(Some(root));
+        // Zoom belongs to the picture on the canvas, not to the roll: start each roll at fit.
+        self.set_zoom(None);
         self.select_only(None);
         self.update_roll_title();
         self.show_opened_roll();
@@ -201,6 +212,10 @@ impl Window {
         imp.proc_params.replace(Some(params));
         self.fill_resolutions();
         self.update_dust_availability();
+        // The selection changes above queued a view write for the new roll: drop it, since
+        // the roll has not been changed by the person yet, and remember the roll as the last one.
+        self.cancel_view_save();
+        self.save_window_session();
     }
 
     pub(super) fn open_roll_dialog(&self) {
@@ -231,7 +246,10 @@ impl Window {
             return;
         }
         match RollStore::open(path) {
-            Ok(store) => self.switch_roll(store.roll, path.to_owned(), false),
+            Ok(store) => {
+                self.switch_roll(store.roll, path.to_owned(), false);
+                self.apply_roll_session(&crate::session::load_roll(path));
+            }
             Err(e) => self.show_error(tr("The roll could not be opened"), &e.to_string()),
         }
     }

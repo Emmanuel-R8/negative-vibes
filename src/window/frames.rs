@@ -25,12 +25,27 @@ enum Loaded {
     Proxy(nv_process::Proxy, (u32, u32)),
 }
 
+#[derive(Clone)]
 pub(super) struct Source {
     pub path: PathBuf,
     pub is_preview: bool,
     pub crop: Option<[u32; 4]>,
     pub orientation: nv_process::Orientation,
     pub angle: f32,
+}
+
+/// A frame's two sidebar pictures; a side is `None` until its render finishes.
+#[derive(Clone, Default)]
+pub struct FrameThumb {
+    pub scanned: Option<gdk::Texture>,
+    pub corrected: Option<gdk::Texture>,
+}
+
+/// The widgets of one row: each picture with the placeholder under it.
+#[derive(Clone)]
+pub struct RowPictures {
+    pub scanned: (gtk::Picture, gtk::Image),
+    pub corrected: (gtk::Picture, gtk::Image),
 }
 
 fn now_iso() -> String {
@@ -85,7 +100,8 @@ impl Window {
         Some(root.join("raw").join(name))
     }
 
-    pub(super) fn frame_source(&self, idx: u32) -> Option<Source> {
+    /// The frame's preview (with its crop) and its final scan, each if the file is there.
+    fn frame_files(&self, idx: u32) -> Option<(Option<Source>, Option<Source>)> {
         let roll = self.imp().roll.borrow();
         let frame = roll.as_ref()?.frame(idx)?;
         let orient = nv_process::Orientation { rotation: frame.geometry.rotation % 4, flip_h: frame.geometry.flip_h, flip_v: frame.geometry.flip_v };
@@ -93,8 +109,6 @@ impl Window {
             .preview
             .as_ref()
             .and_then(|p| Some(Source { path: self.raw_file(p)?, is_preview: true, crop: frame.geometry.crop, orientation: orient, angle: frame.geometry.angle }));
-        // A scanned frame shows its scan (the preview is for framing); the person can ask
-        // for the preview instead, to frame it again.
         let scan = frame.raw.as_ref().and_then(|r| self.raw_file(&r.filename)).filter(|p| p.exists()).map(|path| Source {
             path,
             is_preview: false,
@@ -102,7 +116,21 @@ impl Window {
             orientation: orient,
             angle: frame.geometry.angle,
         });
+        Some((preview, scan))
+    }
+
+    pub(super) fn frame_source(&self, idx: u32) -> Option<Source> {
+        let (preview, scan) = self.frame_files(idx)?;
+        // A scanned frame shows its scan (the preview is for framing); the person can ask
+        // for the preview instead, to frame it again.
         if self.imp().preview_view.borrow().contains(&idx) && preview.is_some() { preview } else { scan.or(preview) }
+    }
+
+    /// The two sidebar pictures: as scanned (the preview with its crop, else the scan), and
+    /// corrected (the scan, else the preview). Independent of the canvas's preview view.
+    fn thumb_sources(&self, idx: u32) -> Option<(Option<Source>, Option<Source>)> {
+        let (preview, scan) = self.frame_files(idx)?;
+        Some((preview.clone().or_else(|| scan.clone()), scan.or(preview)))
     }
 
     pub(super) fn frame_index_at(&self, position: usize) -> Option<u32> {
@@ -111,6 +139,11 @@ impl Window {
 
     pub(super) fn selected(&self) -> Option<u32> {
         *self.imp().selected_frame.borrow()
+    }
+
+    /// Whether the canvas holds a picture, loaded or still loading.
+    pub(super) fn shows_frame(&self) -> bool {
+        self.has_image() || self.selected().is_some_and(|i| self.frame_source(i).is_some())
     }
 
     /// Whether a scanner is attached and open.
@@ -188,6 +221,7 @@ impl Window {
         if already {
             self.show_frame_rect(&src);
             self.load_params_for(Some(idx));
+            self.apply_pending_view(idx);
             return;
         }
 
@@ -235,6 +269,7 @@ impl Window {
                         Loaded::Proxy(proxy, size) => win.load_proxy_only(proxy, size),
                     }
                     win.show_frame_rect(&src);
+                    win.apply_pending_view(idx);
                 }
                 Ok(Err(e)) => win.show_toast(&tr_format!("Could not load frame {idx}: {e}", idx = idx, e = e)),
                 Err(_) => win.show_toast(&tr_format!("Could not load frame {idx}", idx = idx)),
@@ -332,20 +367,11 @@ impl Window {
     // ── The list ──────────────────────────────────────────────────────────────
 
     fn update_frame_row(&self, row: &gtk::ListBoxRow, frame: &Frame) {
-        let (idx, weak) = (frame.index, self.downgrade());
-        let on_toggle = move |negative: bool| {
-            let Some(win) = weak.upgrade() else { return };
-            if negative {
-                win.imp().thumb_negative.borrow_mut().insert(idx);
-            } else {
-                win.imp().thumb_negative.borrow_mut().remove(&idx);
-            }
-            win.spawn_thumbnails(vec![idx]);
-        };
         let imp = self.imp();
-        let negative = imp.thumb_negative.borrow().contains(&idx);
-        let pictures = fill_frame_row(row, frame, imp.thumbs.borrow().get(&idx), negative, imp.scan_target.get() == Some(idx), on_toggle);
-        imp.thumb_widgets.borrow_mut().insert(idx, pictures);
+        // Copy the pictures out first: the render callback borrows the same map.
+        let thumb = imp.thumbs.borrow().get(&frame.index).cloned();
+        let pictures = fill_frame_row(row, frame, thumb.as_ref(), imp.scan_target.get() == Some(frame.index));
+        imp.thumb_widgets.borrow_mut().insert(frame.index, pictures);
     }
 
     pub(super) fn refresh_frame_row(&self, idx: u32) {
@@ -434,9 +460,8 @@ impl Window {
 
     // ── Thumbnails ────────────────────────────────────────────────────────────
 
-    /// Build sidebar thumbnails in the background, one frame at a time. A thumbnail is the
-    /// positive, through the frame's own film settings, unless the frame is set to show its
-    /// negative.
+    /// Build each frame's two sidebar pictures in the background, one frame at a time: the
+    /// frame as scanned, and the positive through the frame's own film settings.
     pub(super) fn spawn_thumbnails(&self, indices: Vec<u32>) {
         let jobs: Vec<_> = {
             let mut versions = self.imp().thumb_version.borrow_mut();
@@ -460,43 +485,31 @@ impl Window {
                 if win.imp().thumb_version.borrow().get(&idx) != Some(&version) {
                     continue;
                 }
-                let Some(src) = win.frame_source(idx) else { continue };
+                let Some((left, right)) = win.thumb_sources(idx) else { continue };
                 let Some(id) = win.frame_id(idx) else { continue };
-                let negative = win.imp().thumb_negative.borrow().contains(&idx);
+                if left.is_none() && right.is_none() {
+                    continue;
+                }
                 let params = win.effective_params(idx);
                 drop(win);
-                let thumb = gio::spawn_blocking(move || {
-                    let (w, h, px) = if !negative {
-                        positive_thumbnail(&src, params)?
-                    } else if src.is_preview {
-                        let buf = RawReader::read(&src.path).ok()?;
-                        let region = src.crop.and_then(|c| geom::crop_to_rect(c, buf.width, buf.effective_height()));
-                        buf.thumbnail_rgba(THUMB_SIDE, region)
-                    } else {
-                        // A big scan: its working-size copy, streamed, is plenty for a thumbnail.
-                        let (proxy, _) = RawReader::proxy(&src.path, 1 << 18).ok()?;
-                        proxy.thumbnail_rgba(THUMB_SIDE)
-                    };
-                    let (w, h, px) = src.orientation.apply(&px, w as usize, h as usize, 4);
-                    let px = nv_process::straighten::straighten_u8(&px, w, h, 4, src.angle);
-                    Some((w as u32, h as u32, px))
-                })
-                .await;
+                let rendered = gio::spawn_blocking(move || render_pair(left, right, params)).await;
                 let Some(win) = weak.upgrade() else { return };
-                if let Ok(Some((w, h, px))) = thumb
+                if let Ok((scanned, corrected)) = rendered
                     && *win.imp().roll_root.borrow() == root
                     && win.frame_id(idx).as_ref() == Some(&id)
                     && win.imp().thumb_version.borrow().get(&idx) == Some(&version)
-                    && win.imp().thumb_negative.borrow().contains(&idx) == negative
-                    && w > 0
-                    && h > 0
                 {
-                    let texture = gdk::MemoryTexture::new(w as i32, h as i32, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(px), (w * 4) as usize);
-                    if let Some((picture, placeholder)) = win.imp().thumb_widgets.borrow().get(&idx) {
-                        picture.set_paintable(Some(&texture));
-                        placeholder.set_opacity(0.0);
+                    let thumb = FrameThumb { scanned: scanned.and_then(texture), corrected: corrected.and_then(texture) };
+                    let row = win.imp().thumb_widgets.borrow().get(&idx).cloned();
+                    if let Some(row) = row {
+                        show_picture(&row.scanned, thumb.scanned.as_ref());
+                        show_picture(&row.corrected, thumb.corrected.as_ref());
                     }
-                    win.imp().thumbs.borrow_mut().insert(idx, texture.upcast());
+                    if thumb.scanned.is_some() || thumb.corrected.is_some() {
+                        win.imp().thumbs.borrow_mut().insert(idx, thumb);
+                    } else {
+                        win.imp().thumbs.borrow_mut().remove(&idx);
+                    }
                 }
             }
         });
@@ -763,9 +776,11 @@ impl Window {
                 self.show_toast(&tr_format!("Could not remove scan: {e}", e = e));
             }
         }
+        // Index numbers are reused: a deleted frame's closed suggestion must not pass to a new one.
+        let open_root = imp.roll_root.borrow().clone();
+        imp.suggest_closed.borrow_mut().retain(|(r, i)| !(*r == open_root && targets.contains(i)));
         for idx in targets {
             imp.thumbs.borrow_mut().remove(idx);
-            imp.thumb_negative.borrow_mut().remove(idx);
             imp.preview_view.borrow_mut().remove(idx);
             imp.histories.borrow_mut().remove(idx);
             if imp.history_key.get() == *idx {
@@ -910,9 +925,9 @@ impl Window {
     /// Open a roll that has just been read from disk.
     pub(super) fn show_opened_roll(&self) {
         self.imp().dirty_thumbs.borrow_mut().clear();
-        self.imp().thumb_version.borrow_mut().clear();
+        // Versions go on counting: a render still running from before this roll
+        // was left and reopened must not pass for a new one.
         self.imp().thumbs.borrow_mut().clear();
-        self.imp().thumb_negative.borrow_mut().clear();
         self.rebuild_frame_list();
         self.clear_canvas();
         self.set_page(if self.device_ready() { "insert-film" } else { "no-scanner" });
@@ -924,26 +939,94 @@ impl Window {
     }
 }
 
+/// Width, height and RGBA8 pixels.
+type Picture = (u32, u32, Vec<u8>);
+
+/// Both sidebar pictures of a frame, in one job. When both come from one file (a frame
+/// with only a preview, or only a scan) the file is read once.
+fn render_pair(left: Option<Source>, right: Option<Source>, params: nv_process::ProcessParams) -> (Option<Picture>, Option<Picture>) {
+    if let (Some(l), Some(r)) = (&left, &right)
+        && l.path == r.path
+    {
+        if l.is_preview {
+            let Ok(buf) = RawReader::read(&l.path) else { return (None, None) };
+            let scanned = finish(l, as_scanned_from_buf(&buf, l.crop));
+            let corrected = positive_from_buf(&buf, r.crop, params).and_then(|p| finish(r, p));
+            return (scanned, corrected);
+        }
+        // A big scan: its working-size copy, streamed, serves both pictures.
+        let Ok((proxy, _)) = RawReader::proxy(&l.path, 1 << 18) else { return (None, None) };
+        let scanned = finish(l, proxy.thumbnail_rgba(THUMB_SIDE));
+        let corrected = positive_of(proxy, None, params).and_then(|p| finish(r, p));
+        return (scanned, corrected);
+    }
+    let scanned = left.and_then(|s| as_scanned(&s));
+    let corrected = right.and_then(|s| positive_thumbnail(&s, params).and_then(|p| finish(&s, p)));
+    (scanned, corrected)
+}
+
+/// The frame as scanned: no conversion, only the crop, orientation and straightening.
+fn as_scanned(src: &Source) -> Option<Picture> {
+    let image = if src.is_preview {
+        as_scanned_from_buf(&RawReader::read(&src.path).ok()?, src.crop)
+    } else {
+        // A big scan: its working-size copy, streamed, is plenty for a thumbnail.
+        let (proxy, _) = RawReader::proxy(&src.path, 1 << 18).ok()?;
+        proxy.thumbnail_rgba(THUMB_SIDE)
+    };
+    finish(src, image)
+}
+
+fn as_scanned_from_buf(buf: &nv_image::FrameBuf, crop: Option<[u32; 4]>) -> Picture {
+    let region = crop.and_then(|c| geom::crop_to_rect(c, buf.width, buf.effective_height()));
+    buf.thumbnail_rgba(THUMB_SIDE, region)
+}
+
+/// Apply the frame's orientation and straightening to a picture; empty pictures are dropped.
+fn finish(src: &Source, (w, h, px): Picture) -> Option<Picture> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let (w, h, px) = src.orientation.apply(&px, w as usize, h as usize, 4);
+    let px = nv_process::straighten::straighten_u8(&px, w, h, 4, src.angle);
+    Some((w as u32, h as u32, px))
+}
+
+fn texture((w, h, px): Picture) -> Option<gdk::Texture> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    Some(gdk::MemoryTexture::new(w as i32, h as i32, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(px), (w * 4) as usize).upcast())
+}
+
+/// A picture's paintable, and hide its placeholder while there is one.
+fn show_picture(pictures: &(gtk::Picture, gtk::Image), texture: Option<&gdk::Texture>) {
+    pictures.0.set_paintable(texture);
+    pictures.1.set_opacity(if texture.is_some() { 0.0 } else { 1.0 });
+}
+
 /// The frame as a positive, longest side at most twice `THUMB_SIDE`: the picture rendered
 /// through the frame's own film settings. The film base is read off the whole image, so a
 /// frame cut from a preview of several still finds the rebate.
-fn positive_thumbnail(src: &Source, mut params: nv_process::ProcessParams) -> Option<(u32, u32, Vec<u8>)> {
+fn positive_thumbnail(src: &Source, params: nv_process::ProcessParams) -> Option<Picture> {
+    if src.is_preview { positive_from_buf(&RawReader::read(&src.path).ok()?, src.crop, params) } else { positive_of(RawReader::proxy(&src.path, 1 << 18).ok()?.0, None, params) }
+}
+
+fn positive_from_buf(buf: &nv_image::FrameBuf, crop: Option<[u32; 4]>, params: nv_process::ProcessParams) -> Option<Picture> {
+    let whole = nv_process::Proxy::from_raw(buf, 1 << 16);
+    let region = crop.and_then(|c| geom::crop_to_rect(c, buf.width, buf.effective_height())).map(|[x0, y0, x1, y1]| {
+        let (bw, bh) = (buf.width as usize, buf.effective_height() as usize);
+        let (x, y) = ((x0 * bw as f64) as usize, (y0 * bh as f64) as usize);
+        nv_process::Proxy::from_raw_region(buf, x, y, ((x1 * bw as f64).ceil() as usize).saturating_sub(x), ((y1 * bh as f64).ceil() as usize).saturating_sub(y))
+    });
+    positive_of(whole, region, params)
+}
+
+fn positive_of(whole: nv_process::Proxy, region: Option<nv_process::Proxy>, mut params: nv_process::ProcessParams) -> Option<Picture> {
     // Dust repair is not worth its time at this size.
     params.dust.mode = nv_process::DustMode::Off;
     params.conversion.region = None;
     let side = THUMB_SIDE as usize * 2;
-    let (whole, region) = if src.is_preview {
-        let buf = RawReader::read(&src.path).ok()?;
-        let whole = nv_process::Proxy::from_raw(&buf, 1 << 16);
-        let region = src.crop.and_then(|c| geom::crop_to_rect(c, buf.width, buf.effective_height())).map(|[x0, y0, x1, y1]| {
-            let (bw, bh) = (buf.width as usize, buf.effective_height() as usize);
-            let (x, y) = ((x0 * bw as f64) as usize, (y0 * bh as f64) as usize);
-            nv_process::Proxy::from_raw_region(&buf, x, y, ((x1 * bw as f64).ceil() as usize).saturating_sub(x), ((y1 * bh as f64).ceil() as usize).saturating_sub(y))
-        });
-        (whole, region)
-    } else {
-        (RawReader::proxy(&src.path, 1 << 18).ok()?.0, None)
-    };
     if params.conversion.film_base.is_none() {
         params.conversion.film_base = Some(nv_process::estimate_film_base_proxy(&whole));
     }
@@ -988,21 +1071,25 @@ fn scan_quality(frame: &Frame, scanning: bool) -> String {
     quality
 }
 
-fn fill_frame_row(
-    row: &gtk::ListBoxRow,
-    frame: &Frame,
-    thumb: Option<&gdk::Texture>,
-    negative: bool,
-    scanning: bool,
-    on_toggle: impl Fn(bool) + 'static,
-) -> (gtk::Picture, gtk::Image) {
-    // All rows retain the same height when a portrait is rotated.
+/// One of a row's two pictures: the picture, and the placeholder shown until it loads.
+fn picture_slot(thumb: Option<&gdk::Texture>, tooltip: &str) -> (gtk::Overlay, (gtk::Picture, gtk::Image)) {
+    // All rows keep the same height when a portrait is rotated: the slot's size is fixed.
     let placeholder = gtk::Image::from_icon_name("image-x-generic-symbolic");
-    placeholder.set_opacity(if thumb.is_some() { 0.0 } else { 1.0 });
-    let preview = gtk::Overlay::builder().width_request(64).height_request(56).child(&placeholder).build();
+    let slot = gtk::Overlay::builder().width_request(64).height_request(56).hexpand(true).child(&placeholder).tooltip_text(tooltip).build();
     let picture = gtk::Picture::builder().can_shrink(true).content_fit(gtk::ContentFit::Contain).build();
     picture.set_paintable(thumb);
-    preview.add_overlay(&picture);
+    slot.add_overlay(&picture);
+    placeholder.set_opacity(if thumb.is_some() { 0.0 } else { 1.0 });
+    slot.update_property(&[gtk::accessible::Property::Label(tooltip)]);
+    (slot, (picture, placeholder))
+}
+
+fn fill_frame_row(row: &gtk::ListBoxRow, frame: &Frame, thumb: Option<&FrameThumb>, scanning: bool) -> RowPictures {
+    let (scanned_slot, scanned) = picture_slot(thumb.and_then(|t| t.scanned.as_ref()), tr("As scanned"));
+    let (corrected_slot, corrected) = picture_slot(thumb.and_then(|t| t.corrected.as_ref()), tr("Corrected"));
+    let pictures = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).homogeneous(true).spacing(4).build();
+    pictures.append(&scanned_slot);
+    pictures.append(&corrected_slot);
 
     let title = match &frame.label {
         Some(l) => format!("{} · {l}", frame.index),
@@ -1026,36 +1113,26 @@ fn fill_frame_row(
         FrameState::Exported => tr("Exported"),
     }));
 
-    let row_box = gtk::Box::builder().spacing(8).margin_start(6).margin_end(6).margin_top(4).margin_bottom(4).build();
-    row_box.append(&preview);
-    let summary = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::Center).hexpand(true).build();
-    let status = gtk::Box::builder().spacing(4).build();
+    // Title line, then the two pictures sharing the width, then the scan's quality.
+    let row_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_start(6).margin_end(6).margin_top(4).margin_bottom(4).build();
+    let heading = gtk::Box::builder().spacing(4).build();
     label.set_tooltip_text(Some(&title));
     label.add_css_class("heading");
-    summary.append(&label);
-    let quality = gtk::Label::builder().label(scan_quality(frame, scanning)).xalign(0.0).wrap(true).css_classes(["caption", "dim-label"]).build();
-    summary.append(&quality);
-    summary.append(&status);
-    row_box.append(&summary);
+    heading.append(&label);
     if frame.rating == Some(1) {
         let star = gtk::Image::from_icon_name("starred-symbolic");
         star.set_tooltip_text(Some(tr("Kept")));
-        status.append(&star);
+        heading.append(&star);
     }
-    let neg_toggle = gtk::ToggleButton::builder()
-        .label(tr("Neg"))
-        .active(negative)
-        .valign(gtk::Align::Center)
-        .css_classes(["flat", "caption"])
-        .tooltip_text(tr("Show the negative as scanned instead of the picture"))
-        .build();
-    neg_toggle.connect_toggled(move |b| on_toggle(b.is_active()));
-    status.append(&neg_toggle);
     if scanning {
-        status.append(&gtk::Spinner::builder().spinning(true).tooltip_text(tr("Scanning this frame")).build());
+        heading.append(&gtk::Spinner::builder().spinning(true).tooltip_text(tr("Scanning this frame")).build());
     } else {
-        status.append(&state);
+        heading.append(&state);
     }
+    row_box.append(&heading);
+    row_box.append(&pictures);
+    let quality = gtk::Label::builder().label(scan_quality(frame, scanning)).xalign(0.0).wrap(true).css_classes(["caption", "dim-label"]).build();
+    row_box.append(&quality);
 
     row.set_child(Some(&row_box));
     row.remove_css_class("dim-label");
@@ -1063,7 +1140,7 @@ fn fill_frame_row(
         row.add_css_class("dim-label");
         label.set_label(&tr_format!("{title} (rejected)", title = title));
     }
-    (picture, placeholder)
+    RowPictures { scanned, corrected }
 }
 
 #[cfg(test)]

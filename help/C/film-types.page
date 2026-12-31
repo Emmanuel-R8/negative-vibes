@@ -16,7 +16,7 @@
   </terms>
   <section id="suggestions"><title>Suggested corrections</title>
     <p>A bar above the picture appears when a slide looks like uncorrected Kodachrome, when a slide set as Kodachrome does not look like one, or when the levels have not been set. Nothing changes until you press <gui>Apply</gui>. The colour correction goes to the whole roll or this frame, as chosen at the top of the inspector. The levels are set for this frame only. You can undo both.</p>
-    <p>Close the bar to keep the picture as it is. It does not ask about that frame again until you restart the application.</p>
+    <p>Close the bar to keep the picture as it is. It does not ask about that frame again.</p>
   </section>
   <section id="film-profile"><title>Film profiles</title>
     <p>A film profile describes a kind of film: the colour of its base, how its colour layers respond and how dense it can get. Choose the one that matches your film under <gui>Film Profile</gui>. The generic profiles work for any film of their type.</p>

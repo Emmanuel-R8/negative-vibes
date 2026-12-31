@@ -88,6 +88,7 @@ impl Window {
         let offer = self.imp().suggestion.take();
         if let Some(offer) = offer {
             self.imp().suggest_closed.borrow_mut().insert(offer.key);
+            self.schedule_view_save();
         }
         self.hide_suggestion();
     }

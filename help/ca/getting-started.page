@@ -10,4 +10,6 @@
   <p>Fes servir el llapis al costat del nom per canviar-lo. La carpeta .nvroll es manté al mateix lloc. Prem <key>Ctrl+O</key> per triar la carpeta d’un rodet desat. Dos rodets amb el mateix nom reben carpetes diferents.</p>
   <p>Tria el tipus de pel·lícula, introdueix el negatiu i prem <gui>Vista prèvia</gui>. Marca l’enquadrament i prem <gui>Escaneja</gui>. Si vols anar pas a pas, obre <gui>Escaneja amb l’assistent…</gui> al menú principal.</p>
   <p>També pots triar <gui>Obre els escaneigs originals…</gui>. L’aplicació copia les captures a un rodet nou o al que acabes de crear si encara és buit. Els fitxers d’origen es conserven.</p>
+  <p>El rodet es desa sol mentre treballes. Quan tornes a obrir l’aplicació apareix l’últim rodet tal com el vas deixar: els mateixos fotogrames seleccionats, la mateixa vista, zoom i pàgina. També es conserven els passos de desfer de cada fotograma. Les teves imatges mantenen l’aspecte quan s’actualitza l’aplicació.</p>
+  <p>La llista de l’esquerra mostra cada fotograma dues vegades: tal com es va escanejar i corregit.</p>
 </page>

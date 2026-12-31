@@ -18,4 +18,6 @@
     <item><p>In <gui>Scan</gui>, press <gui>Scan</gui>. When the scan is finished the picture on the screen changes from the preview to the scan, and the pictures are exported to the folder shown at the end.</p></item>
   </steps>
   <note style="tip"><p>The guide uses the same buttons and settings as the rest of the application. Everything it does can be done, and changed, by hand.</p></note>
+  <p>The roll saves itself as you work. When you start the application again, the last roll opens where you left it: the same frames selected, the same view, zoom and page. Undo steps of single frames come back too. Your pictures keep their look when the application is updated.</p>
+  <p>The list on the left shows each frame twice: as scanned, and corrected.</p>
 </page>

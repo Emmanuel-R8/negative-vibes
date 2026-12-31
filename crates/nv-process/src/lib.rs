@@ -32,7 +32,7 @@ pub use histogram::Histogram;
 pub use input::InputProfile;
 pub use orient::{DisplayOp, Orientation};
 pub use params::ToneParams;
-pub use params::{ImageType, ProcessParams};
+pub use params::{ImageType, LOOK_VERSION, ProcessParams};
 pub use proxy::{DEFAULT_PROXY_PIXELS, Proxy, ProxyBuilder};
 pub use settings::{Look, Settings};
 pub use tiles::render_toned_region_straightened;
@@ -430,6 +430,9 @@ pub fn default_params_for(profile: &FilmProfile) -> ProcessParams {
         colour: ColourParams { acr: default_vibrance(image_type), ..ColourParams::default() },
         input: None,
         dust: params::DustParams { mode: if image_type.supports_infrared() { dust::DustMode::Correct } else { dust::DustMode::Off }, ..Default::default() },
+        // The creator of a new roll stamps it with LOOK_VERSION; this is only the
+        // value that reads back for settings saved before versions existed.
+        look: 1,
     }
 }
 

@@ -10,9 +10,15 @@ use crate::params::{ImageType, ProcessParams, ToneParams};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// The [`crate::LOOK_VERSION`] these settings were made with.
+    pub look: Option<u32>,
     pub image_type: Option<ImageType>,
     /// Film profile id.
     pub profile: Option<String>,
+    /// The whole film profile as it was when chosen. Editing or deleting a user
+    /// profile later must not change a saved picture, so the look carries its
+    /// own copy. Without it, `profile` is looked up in the library.
+    pub film: Option<nv_film::FilmProfile>,
     pub film_base: Option<[f32; 3]>,
     pub d_max: Option<[f32; 3]>,
     pub cast_fit: Option<[[f32; 2]; 3]>,
@@ -55,8 +61,10 @@ pub struct Settings {
 macro_rules! each_field {
     ($m:ident) => {
         $m!(
+            look,
             image_type,
             profile,
+            film,
             film_base,
             d_max,
             cast_fit,
@@ -99,13 +107,24 @@ impl Settings {
 
     /// Put these settings on top of `p`.
     pub fn apply_to(&self, p: &mut ProcessParams) {
+        if let Some(v) = self.look {
+            p.look = v;
+        }
         if let Some(v) = self.image_type {
             p.image_type = v;
         }
-        if let Some(id) = &self.profile
-            && let Some(profile) = nv_film::find_profile(id)
-        {
-            p.profile = profile;
+        // The copy saved with the settings wins when it is the profile named
+        // here, or when none is named. Otherwise the id is looked up, so a
+        // hand-written id still finds its profile.
+        match (&self.film, &self.profile) {
+            (Some(film), named) if named.as_ref().is_none_or(|id| *id == film.id) => p.profile = film.clone(),
+            _ => {
+                if let Some(id) = &self.profile
+                    && let Some(profile) = nv_film::find_profile(id)
+                {
+                    p.profile = profile;
+                }
+            }
         }
         if let Some(v) = self.film_base {
             p.conversion.film_base = Some(v);
@@ -214,9 +233,14 @@ impl Settings {
             // Spin rows show three decimals; anything finer is rounding.
             a.iter().zip(&b).any(|(x, y)| (x - y).abs() > 5e-4).then_some(b)
         }
+        // A changed profile is carried whole, not only by id: the id alone
+        // would not reproduce an edited user profile, nor a deleted one.
+        let profile_changed = old.profile != new.profile;
         Settings {
+            look: ch(old.look, new.look),
             image_type: ch(old.image_type, new.image_type),
-            profile: (old.profile.id != new.profile.id).then(|| new.profile.id.clone()),
+            profile: profile_changed.then(|| new.profile.id.clone()),
+            film: profile_changed.then(|| new.profile.clone()),
             film_base: match (old.conversion.film_base, new.conversion.film_base) {
                 (Some(a), Some(b)) => ch3(a, b),
                 (None, Some(b)) => Some(b),
@@ -426,5 +450,107 @@ mod tests {
         assert!(Settings::diff(&base, &base).is_empty());
         let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
+    }
+
+    /// A profile the library does not hold: what a roll keeps once the user
+    /// profile it was made with has been deleted.
+    fn embedded_profile() -> nv_film::FilmProfile {
+        let mut p = nv_film::FilmProfile::identity();
+        p.id = "embedded-only".into();
+        p.name = "Embedded only".into();
+        p.gamma = [1.1, 1.0, 0.9];
+        p
+    }
+
+    #[test]
+    fn a_missing_look_reads_as_version_one_and_round_trips() {
+        let mut json = serde_json::to_value(base()).unwrap();
+        json.as_object_mut().unwrap().remove("look");
+        let old: ProcessParams = serde_json::from_value(json).unwrap();
+        assert_eq!(old.look, 1);
+        let mut newer = base();
+        newer.look = 3;
+        let back: ProcessParams = serde_json::from_str(&serde_json::to_string(&newer).unwrap()).unwrap();
+        assert_eq!(back.look, 3);
+    }
+
+    #[test]
+    fn look_version_is_diffed_and_applied() {
+        let old = base();
+        let mut new = old.clone();
+        new.look = 2;
+        let d = Settings::diff(&old, &new);
+        assert_eq!(d.look, Some(2));
+        assert!(Settings::diff(&old, &old).look.is_none());
+        let mut out = old.clone();
+        d.apply_to(&mut out);
+        assert_eq!(out.look, 2);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(back, d);
+    }
+
+    #[test]
+    fn a_changed_profile_with_the_same_id_is_carried_in_full() {
+        let old = base();
+        let mut new = old.clone();
+        new.profile.gamma = [1.2, 1.0, 0.8];
+        let d = Settings::diff(&old, &new);
+        assert_eq!(d.profile.as_deref(), Some(old.profile.id.as_str()));
+        assert_eq!(d.film.as_ref(), Some(&new.profile));
+        let mut out = old.clone();
+        d.apply_to(&mut out);
+        assert_eq!(out.profile, new.profile);
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(back, d);
+    }
+
+    #[test]
+    fn an_embedded_film_unknown_to_the_library_is_used() {
+        let film = embedded_profile();
+        let mut with_id = base();
+        Settings { profile: Some(film.id.clone()), film: Some(film.clone()), ..Default::default() }.apply_to(&mut with_id);
+        assert_eq!(with_id.profile, film);
+        let mut alone = base();
+        Settings { film: Some(film.clone()), ..Default::default() }.apply_to(&mut alone);
+        assert_eq!(alone.profile, film);
+    }
+
+    #[test]
+    fn a_file_with_only_an_id_still_resolves_through_the_library() {
+        let target = builtin_profiles()[3].clone();
+        let mut p = base();
+        Settings { profile: Some(target.id.clone()), ..Default::default() }.apply_to(&mut p);
+        assert_eq!(p.profile, target);
+    }
+
+    #[test]
+    fn an_id_that_differs_from_an_embedded_film_uses_the_id() {
+        let target = builtin_profiles()[3].clone();
+        let mut p = base();
+        Settings { profile: Some(target.id.clone()), film: Some(embedded_profile()), ..Default::default() }.apply_to(&mut p);
+        assert_eq!(p.profile, target);
+    }
+
+    /// A frame's profile over a roll's embedded one resolves to the frame's,
+    /// whether the frame carries its own copy or only an id, and whether the
+    /// roll's settings are applied under it or merged with it.
+    #[test]
+    fn a_frame_profile_wins_over_an_embedded_roll_profile() {
+        let roll_film = embedded_profile();
+        let roll = Settings { profile: Some(roll_film.id.clone()), film: Some(roll_film.clone()), ..Default::default() };
+        let target = builtin_profiles()[3].clone();
+        let frame_full = Settings { profile: Some(target.id.clone()), film: Some(target.clone()), ..Default::default() };
+        let frame_id = Settings { profile: Some(target.id.clone()), ..Default::default() };
+        for frame in [&frame_full, &frame_id] {
+            let mut applied = base();
+            roll.apply_to(&mut applied);
+            frame.apply_to(&mut applied);
+            assert_eq!(applied.profile, target, "applied in turn");
+            let mut merged = roll.clone();
+            merged.merge(frame);
+            let mut p = base();
+            merged.apply_to(&mut p);
+            assert_eq!(p.profile, target, "merged");
+        }
     }
 }

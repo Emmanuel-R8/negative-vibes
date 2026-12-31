@@ -148,6 +148,7 @@ impl Window {
 
         let tabs = gtk::Box::builder().css_classes(["linked"]).homogeneous(true).build();
         let mut first: Option<gtk::ToggleButton> = None;
+        let mut channel_tabs = Vec::new();
         for (ch, name) in [(0u8, tr("Master")), (1, tr("Red")), (2, tr("Green")), (3, tr("Blue"))] {
             let b = gtk::ToggleButton::builder().label(name).active(ch == 0).build();
             if let Some(f) = &first {
@@ -159,13 +160,16 @@ impl Window {
             b.connect_toggled(move |b| {
                 if let (true, Some(win)) = (b.is_active(), weak.upgrade()) {
                     win.imp().curve_channel.set(ch);
+                    win.schedule_view_save();
                     if let Some(a) = win.imp().curve_area.borrow().as_ref() {
                         a.queue_draw();
                     }
                 }
             });
             tabs.append(&b);
+            channel_tabs.push(b);
         }
+        *self.imp().curve_tabs.borrow_mut() = channel_tabs;
         super::chrome::let_buttons_shrink(&tabs);
         root.append(&tabs);
 
