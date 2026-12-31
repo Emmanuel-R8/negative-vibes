@@ -285,6 +285,8 @@ pub fn run(args: RenderArgs) -> anyhow::Result<()> {
     }
     if !args.no_auto_tone {
         let proxy = nv_process::Proxy::from_raw(&buf, usize::MAX);
+        let found = nv_process::suggest::suggest(&proxy, &params);
+        println!("The window would suggest: colour={:?} levels={}", found.colour, found.levels);
         params.tone = nv_process::auto_tone(&proxy, &params);
     }
     if let Some(v) = args.black_point {

@@ -594,6 +594,34 @@ of F§4.2 and NegPy's density approach of F§19.4):
    roll's median film base, density range and colour axis as roll-wide values, so every frame
    starts from the same conversion.
 
+**Kodachrome slides.** Neutral objects on Kodachrome do not have equal densities in the three
+channels: red is 0.888 of green and blue 0.687, at every brightness. That is a difference in
+contrast, so no white balance removes it. Cast Removal on a Kodachrome raises each channel to the
+inverse of its share and then scales all three to one common white
+(`conversion::KODACHROME_DENSITY`); at 0 the slide is stretched per channel like any other. The
+shares were fitted to matte white objects (cloth, plaster, marble) in eight 1969 slides scanned on
+an OpticFilm 8200i. Mean Lab chroma left on neutral objects, each slide judged by a fit to the
+others in an earlier fit that included glossy objects: 19.0 as before, 15.8 with a white balance
+only, 8.3 with the density correction. Limits: one batch of one film on one scanner, and no matrix,
+so blue skies come out slightly violet (Lab hue about 290°). A Kodachrome IT8 target would settle
+both. A scanner profile replaces this stage, so one made from another film leaves the cast in.
+
+**Suggestions** (`nv-process::suggest`). A bar over the picture offers a correction and applies it
+only when asked; undo works as for any edit.
+- *Colour, slides only.* The score is the median of red density over green plus the median of blue
+  density over green. A blue or a warm scene moves the two in opposite directions, so the sum
+  depends mostly on the film. The eight Kodachromes score 1.46 to 1.60 as scanned and 1.82 to 2.04
+  corrected; a Fuji Provia IT8 target scores 1.95. At 1.7 or less the Kodachrome correction is
+  offered, at 1.8 or more a slide set as Kodachrome without a scanner profile is offered as an ordinary
+  one, and in between nothing is said. Accepting the correction takes a scanner profile off. With a scanner profile the question is whether the *profile* turns Kodachrome's
+  greys grey. Scoring the picture through the profile missed two of the eight slides, because the
+  Provia profile clips their shadows. No Ektachrome picture has been tried yet.
+- *Levels, any film.* Offered when the tone controls are untouched and auto levels would change the
+  encoded luminance by more than 0.05 on average.
+- The colour goes to the scope in use (roll or frame), the levels always to the frame. Nothing is
+  offered while several frames are selected. A frame that
+  was answered is not asked about again while the application runs; this is not saved.
+
 **Film profiles** (`nv-film`) are an open JSON format (id, vendor, name, ISO, kind, base,
 gamma, maximum density, crosstalk, curve, and `measured_on`). Built in: Generic colour negative,
 Generic B&W negative, Generic positive, and four named stocks (Kodak Portra 400, Kodak Gold 200,
@@ -760,6 +788,10 @@ when it is rotated. Strokes belong to the frame whatever scope is selected, are 
 picture's luminance, bounded by a clip budget (`tone::CLIP_BUDGET`, 0.5% per channel), and the
 midtone is the gamma that puts the median at 18% linear. That gamma is clamped to [0.4, 2.5],
 and on a dense frame it sits on the 0.4 rail -- a gamma of 2.5.
+
+On slides the midtone also stops where the lower quartile of the picture would fall below 0.04
+linear (`SLIDE_SHADOW_FLOOR`). A slide that is half sky has a high median, and pulling that down to
+the target sank the ground to black. It never brightens: a midtone of 1 or more is left as it is.
 
 A pure power curve applied at that strength destroys the shadows, because its slope falls to
 zero at the bottom: `t^2.5` has a slope of 0.013 at `t = 0.03`, so everything inside the bottom

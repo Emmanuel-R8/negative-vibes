@@ -199,6 +199,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     check_dust_pair_export(&win);
     super::batch::check_advance_buttons(&win);
     check_infrared_guard(&win);
+    check_suggestions(&win);
     win.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -237,6 +238,84 @@ fn check_dust_pair_export(win: &Window) {
         assert!(photo.with_file_name(format!("photo-{}-dust-mask.png", job.frame)).is_file());
     }
     imp.roll.borrow_mut().as_mut().unwrap().frame_mut(2).unwrap().overrides.dust_method = None;
+}
+
+/// The bar offers a correction, applies it only when asked, and stays away
+/// once answered. Taking a scanner profile off has to survive reloading.
+fn check_suggestions(win: &Window) {
+    use nv_process::params::ImageType;
+    let imp = win.imp();
+    win.set_scope(history::Scope::Frame);
+    win.select_only(Some(1));
+    let mut start = imp.proc_params.borrow().clone().unwrap();
+    start.image_type = ImageType::Kodachrome;
+    start.tone = ToneParams::default();
+    let line = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let ramp: Vec<f32> = (0..256).map(|i| i as f32 / 255.0).collect();
+    start.input = Some(nv_process::InputProfile { name: "wrong film".into(), matrix: line, trc: [ramp.clone(), ramp.clone(), ramp] });
+    win.commit_params(start);
+    assert!(win.effective_params(1).input.is_some());
+
+    // A neutral ramp as Kodachrome records it, dark enough to need levels.
+    let load = || {
+        let mut buf = nv_image::FrameBuf::new(96, Some(64), 8, 3);
+        let row: Vec<u8> = (0..96).flat_map(|x| [0.888f32, 1.0, 0.687].map(|s| ((0.02 * 15f32.powf(x as f32 / 95.0)).powf(s) * 255.0) as u8)).collect();
+        for _ in 0..64 {
+            buf.append(&row);
+        }
+        win.load_frame_buf_for_test(buf);
+    };
+    let bar = imp.suggest_bar.borrow().as_ref().map(|b| (b.bar.clone(), b.apply.clone(), b.dismiss.clone())).unwrap();
+    let settle = || {
+        let start = Instant::now();
+        wait_for(|| start.elapsed() > Duration::from_millis(900));
+    };
+    load();
+    wait_for(|| bar.0.reveals_child());
+    assert_eq!(win.effective_params(1).tone, ToneParams::default(), "applied without being asked");
+    // Not with several frames selected, whose edits go to all of them.
+    win.set_selection(vec![1, 2], Some(1));
+    assert!(!bar.0.reveals_child());
+    settle();
+    assert!(!bar.0.reveals_child(), "offered to a selection");
+    win.select_only(Some(1));
+    wait_for(|| bar.0.reveals_child());
+    // Nor over another frame, even if its measurement was under way.
+    let other = win.effective_params(2);
+    load();
+    win.select_only(Some(2));
+    win.clear_canvas();
+    settle();
+    assert!(!bar.0.reveals_child(), "offered on the wrong frame");
+    assert_eq!(serde_json::to_string(&other.tone).unwrap(), serde_json::to_string(&win.effective_params(2).tone).unwrap());
+    win.select_only(Some(1));
+    win.load_params_for(Some(1));
+    load();
+    wait_for(|| bar.0.reveals_child());
+    snapshot(win, "suggestion");
+    bar.1.emit_clicked();
+    let fixed = win.effective_params(1);
+    assert!(fixed.image_type == ImageType::Kodachrome && fixed.input.is_none() && fixed.conversion.cast_removal == 1.0);
+    assert_ne!(fixed.tone, ToneParams::default());
+    load();
+    settle();
+    assert!(imp.proc_params.borrow().as_ref().unwrap().input.is_none(), "the profile came back");
+    assert!(!bar.0.reveals_child());
+
+    // Undoing it is an answer: the picture is as it was and nothing asks again.
+    win.do_undo();
+    win.do_undo();
+    assert!(win.effective_params(1).input.is_some());
+    settle();
+    assert!(!bar.0.reveals_child(), "asked again after an undo");
+
+    imp.suggest_closed.borrow_mut().clear();
+    load();
+    wait_for(|| bar.0.reveals_child());
+    bar.2.emit_clicked();
+    load();
+    settle();
+    assert!(!bar.0.reveals_child(), "asked again after being dismissed");
 }
 
 /// A scanner and an imported four-channel file both offer IR. Film type

@@ -44,11 +44,13 @@ impl Window {
         let count = frames.len();
         imp.selected_frames.replace(frames);
         imp.selected_frame.replace(focus);
+        self.hide_suggestion();
         // Extending a selection need not change the image on the canvas.
         // Refresh the infrared guard even when no new image will be loaded.
         if same_focus {
             self.update_dust_availability();
             self.update_scan_size();
+            self.schedule_suggestion();
         }
         if let Some(label) = imp.selection_label.borrow().as_ref() {
             label.set_label(&if multi { tr_format!("{count} selected", count = count) } else { tr("Frames").to_owned() });

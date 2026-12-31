@@ -12,8 +12,12 @@
     <item><title>Colour Negative</title><p>The scan is inverted, the orange mask of the film is taken out and the colours are put right.</p></item>
     <item><title>B&amp;W Negative</title><p>The scan is inverted and made a single grey channel.</p></item>
     <item><title>Slide (Ektachrome, other E-6)</title><p>A slide on Ektachrome or another E-6 film. It is shown as scanned and stretched to full range. These films let infrared through, so infrared dust removal works.</p></item>
-    <item><title>Kodachrome Slide</title><p>A slide on Kodachrome, a different film from Ektachrome. Its dyes block infrared as they block light, so the infrared scan shows the picture and not just the dust. The infrared is kept with the scan but dust is not looked for in it. Choose software detection to remove dust.</p></item>
+    <item><title>Kodachrome Slide</title><p>A slide on Kodachrome, a different film from Ektachrome. Its dyes block infrared as they block light, so the infrared scan shows the picture and not just the dust. The infrared is kept with the scan but dust is not looked for in it. Choose software detection to remove dust.</p><p>Kodachrome scans come out too blue. <gui>Cast Removal</gui> takes this out. Set <gui>Scanner Profile</gui> to <gui>None</gui>, unless the profile was made from a Kodachrome target: a profile replaces this correction.</p></item>
   </terms>
+  <section id="suggestions"><title>Suggested corrections</title>
+    <p>A bar above the picture appears when a slide looks like uncorrected Kodachrome, when a slide set as Kodachrome does not look like one, or when the levels have not been set. Nothing changes until you press <gui>Apply</gui>. The colour correction goes to the whole roll or this frame, as chosen at the top of the inspector. The levels are set for this frame only. You can undo both.</p>
+    <p>Close the bar to keep the picture as it is. It does not ask about that frame again until you restart the application.</p>
+  </section>
   <section id="film-profile"><title>Film profiles</title>
     <p>A film profile describes a kind of film: the colour of its base, how its colour layers respond and how dense it can get. Choose the one that matches your film under <gui>Film Profile</gui>. The generic profiles work for any film of their type.</p>
     <p>You can make a profile for a film you use often, see <link xref="profiles"/>.</p>

@@ -16,6 +16,12 @@ pub(crate) mod imp {
         pub canvas_picture: RefCell<Option<gtk::Picture>>,
         pub frame_list: RefCell<Option<gtk::ListBox>>,
         pub notification: RefCell<Option<adw::Toast>>,
+        /// The bar that offers a correction, what it is offering and for which
+        /// frame, and the frames it is not to ask about again.
+        pub suggest_bar: RefCell<Option<super::suggest_ui::SuggestBar>>,
+        pub suggestion: RefCell<Option<super::suggest_ui::Offer>>,
+        pub suggest_closed: RefCell<std::collections::HashSet<super::suggest_ui::FrameKey>>,
+        pub suggest_gen: Cell<u64>,
         pub loading_picture: RefCell<Option<gtk::Spinner>>,
         pub toast_overlay: RefCell<Option<adw::ToastOverlay>>,
         pub roll_label: RefCell<Option<gtk::Label>>,
@@ -366,6 +372,7 @@ mod rolls;
 mod scan_settings;
 mod selection;
 mod settings;
+mod suggest_ui;
 mod tone_ui;
 #[cfg(test)]
 mod workflow_tests;
@@ -647,6 +654,7 @@ impl Window {
         self.imp().loading_picture.replace(Some(loading));
         viewport_overlay.set_vexpand(true);
         *self.imp().loupe_frame.borrow_mut() = Some(loupe);
+        canvas_box.append(&self.build_suggest_bar());
         canvas_box.append(&viewport_overlay);
 
         let main_stack = gtk::Stack::new();
@@ -1955,12 +1963,17 @@ impl Window {
     }
 
     fn commit_params(&self, params: ProcessParams) {
+        self.commit_params_in(params, self.imp().scope.get());
+    }
+
+    /// [`commit_params`](Self::commit_params) in a given scope.
+    fn commit_params_in(&self, params: ProcessParams, scope: imp::Scope) {
         let old = self.imp().proc_params.borrow().clone();
         self.sync_widgets(&params);
-        self.imp().history.borrow_mut().push(params.clone(), self.imp().scope.get());
+        self.imp().history.borrow_mut().push(params.clone(), scope);
         *self.imp().proc_params.borrow_mut() = Some(params.clone());
         if let Some(old) = old {
-            self.record_edit(&old, &params);
+            self.record_edit_in(&old, &params, scope);
         }
         self.update_dust_availability();
         self.update_scan_size();
@@ -2908,8 +2921,10 @@ impl Window {
         if self.imp().film_base_ready.get() && self.imp().proxy.borrow().is_some() {
             self.request_render();
             self.apply_zoom();
+            self.schedule_suggestion();
             return;
         }
+        self.hide_suggestion();
 
         // Data is still arriving: the fast display curve over the rows so far.
         let (w, h, rgb8) = {

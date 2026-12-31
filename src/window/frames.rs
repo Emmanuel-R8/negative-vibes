@@ -259,6 +259,7 @@ impl Window {
 
     pub(super) fn clear_canvas(&self) {
         let imp = self.imp();
+        self.hide_suggestion();
         imp.load_gen.set(imp.load_gen.get().wrapping_add(1));
         if let Some(loading) = imp.loading_picture.borrow().as_ref() {
             loading.stop();

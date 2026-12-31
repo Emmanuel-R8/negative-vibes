@@ -1,4 +1,4 @@
-use crate::params::ProcessParams;
+use crate::params::{ImageType, ProcessParams};
 
 /// What a picture says about its own conversion: the range and the colour
 /// axis. Roll analysis collects these over a roll and fixes their median.
@@ -170,8 +170,19 @@ pub fn positive_range(pixels: &[f32], params: &ProcessParams) -> ([f32; 3], [f32
     (min, max)
 }
 
+/// Measured on matte white objects (cloth, plaster, marble) in eight 1969
+/// Kodachromes scanned on an OpticFilm 8200i; valid for that film and scanner.
+/// Red and blue density as fractions of green, at every brightness.
+pub(crate) const KODACHROME_DENSITY: [f32; 3] = [0.888, 1.0, 0.687];
+
 /// Stage 4 — positive normalisation (slides / direct positives).
 /// Scales each channel to [0,1] using per-channel min/max.
+///
+/// On Kodachrome, `conversion.cast_removal` (in [0, 1]) also undoes the film's
+/// colour cast: each channel is raised to `1 / KODACHROME_DENSITY[c]`, which
+/// makes neutral objects' channels equal, and then all channels share one
+/// white, so the blend with the plain result is a true neutral. Any other
+/// image type, or a strength of 0, gets the plain per-channel scaling.
 pub fn normalise_positive(pixels: &[f32], params: &ProcessParams) -> Vec<f32> {
     let n = pixels.len() / 3;
     let (min, max) = positive_range(pixels, params);
@@ -180,6 +191,20 @@ pub fn normalise_positive(pixels: &[f32], params: &ProcessParams) -> Vec<f32> {
         for c in 0..3 {
             let range = (max[c] - min[c]).max(0.001);
             out[i * 3 + c] = ((pixels[i * 3 + c] - min[c]) / range).clamp(0.0, 1.0);
+        }
+    }
+    let k = params.conversion.cast_removal.clamp(0.0, 1.0);
+    if params.image_type != ImageType::Kodachrome || k == 0.0 {
+        return out;
+    }
+    // Once per picture: the exponents, and the one white every channel shares.
+    let e: [f32; 3] = KODACHROME_DENSITY.map(|d| 1.0 / d);
+    let top = (0..3).map(|c| max[c].max(0.0).powf(e[c])).fold(0.001f32, f32::max);
+    for i in 0..n {
+        for c in 0..3 {
+            let plain = out[i * 3 + c];
+            let corrected = (pixels[i * 3 + c].max(0.0).powf(e[c]) / top).clamp(0.0, 1.0);
+            out[i * 3 + c] = plain + (corrected - plain) * k;
         }
     }
     out
@@ -489,6 +514,64 @@ mod tests {
     fn endpoints_are_sane() {
         assert!(scurve(0.0, TOE, SHOULDER).abs() < 1e-6);
         assert!(scurve(1.0, TOE, SHOULDER) <= 1.0);
+    }
+
+    /// A neutral ramp on Kodachrome: red and blue density are fixed fractions of
+    /// green (0.888 and 0.687), so each channel is g raised to its own power.
+    fn kodachrome_ramp(w: usize, h: usize) -> Vec<f32> {
+        let mut px = Vec::new();
+        for _y in 0..h {
+            for x in 0..w {
+                let g = 0.02 + 0.88 * x as f32 / (w - 1) as f32;
+                px.extend_from_slice(&[g.powf(0.888), g, g.powf(0.687)]);
+            }
+        }
+        px
+    }
+
+    fn positive_params(image_type: ImageType, cast_removal: f32) -> ProcessParams {
+        ProcessParams { image_type, ..params([0.6, 0.3, 0.18], cast_removal) }
+    }
+
+    /// Kodachrome's cast is a per-channel contrast mismatch on neutral objects.
+    /// Raising each channel to the inverse slope and sharing one white undoes
+    /// it, so every neutral of the ramp comes out with equal channels.
+    #[test]
+    fn kodachrome_neutral_ramp_comes_out_neutral() {
+        let (w, h) = (200, 4);
+        let px = kodachrome_ramp(w, h);
+        let on = super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, 1.0));
+        for p in on.chunks_exact(3) {
+            assert!((p[0] - p[1]).abs() < 0.01 && (p[2] - p[1]).abs() < 0.01, "cast left: {p:?}");
+        }
+        // Without the correction the same ramp keeps the cast it was measured with.
+        let off = super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, 0.0));
+        assert!(off.chunks_exact(3).any(|p| (p[0] - p[1]).abs().max((p[2] - p[1]).abs()) > 0.05), "test image has no cast");
+    }
+
+    /// The correction is continuous in its strength: more cast removal, less spread.
+    #[test]
+    fn kodachrome_cast_removal_is_continuous_in_its_strength() {
+        let (w, h) = (240, 60);
+        let px = kodachrome_ramp(w, h);
+        let s = |k| spread(&super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, k)), w, h);
+        assert!(s(0.0) > s(0.5) && s(0.5) > s(1.0), "{} {} {}", s(0.0), s(0.5), s(1.0));
+    }
+
+    /// A positive has no dye cast to undo, so cast removal leaves it untouched.
+    #[test]
+    fn a_positive_slide_ignores_cast_removal() {
+        let (w, h) = (240, 60);
+        let px = kodachrome_ramp(w, h);
+        let a = super::normalise_positive(&px, &positive_params(ImageType::Positive, 0.0));
+        let b = super::normalise_positive(&px, &positive_params(ImageType::Positive, 1.0));
+        assert_eq!(a, b);
+    }
+
+    /// An empty Kodachrome picture has no range to measure and must not panic.
+    #[test]
+    fn an_empty_kodachrome_picture_does_not_panic() {
+        assert!(super::normalise_positive(&[], &positive_params(ImageType::Kodachrome, 1.0)).is_empty());
     }
 }
 

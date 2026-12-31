@@ -122,9 +122,12 @@ impl Default for Prefs {
     }
 }
 
-/// `~/.config/negative-vibes/preferences.json`.
+/// `~/.config/negative-vibes/preferences.json`. Tests get a file of their own:
+/// the window tests drive the real dialogs and must not reach the preferences of
+/// whoever runs them.
 pub fn path() -> PathBuf {
-    glib::user_config_dir().join("negative-vibes").join("preferences.json")
+    let dir = if cfg!(test) { std::env::temp_dir().join(format!("nv-test-config-{}", std::process::id())) } else { glib::user_config_dir() };
+    dir.join("negative-vibes").join("preferences.json")
 }
 
 impl Prefs {

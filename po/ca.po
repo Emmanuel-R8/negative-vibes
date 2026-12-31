@@ -2413,3 +2413,21 @@ msgstr "S’alinearan i combinaran {} escaneigs per fotograma"
 
 msgid "~/Pictures/Scans/&lt;roll&gt; (default)"
 msgstr "~/Pictures/Scans/&lt;rodet&gt; (predeterminada)"
+
+msgid "This looks like uncorrected Kodachrome. Correct its colours and set the levels?"
+msgstr "Sembla Kodachrome sense corregir. Voleu corregir els colors i ajustar els nivells?"
+
+msgid "This looks like uncorrected Kodachrome. Correct its colours?"
+msgstr "Sembla Kodachrome sense corregir. Voleu corregir els colors?"
+
+msgid "This does not look like Kodachrome. Treat it as an ordinary slide and set the levels?"
+msgstr "No sembla Kodachrome. Voleu tractar-la com una diapositiva normal i ajustar els nivells?"
+
+msgid "This does not look like Kodachrome. Treat it as an ordinary slide?"
+msgstr "No sembla Kodachrome. Voleu tractar-la com una diapositiva normal?"
+
+msgid "The levels of this picture have not been set. Set them automatically?"
+msgstr "Els nivells d’aquesta imatge no estan ajustats. Voleu ajustar-los automàticament?"
+
+msgid "Dismiss"
+msgstr "Descarta"

@@ -198,7 +198,7 @@ impl Settings {
             p.colour.grey.weights = v;
         }
         if let Some(v) = &self.input {
-            p.input = Some(v.clone());
+            p.input = (!v.is_none()).then(|| v.clone());
         }
     }
 
@@ -255,7 +255,9 @@ impl Settings {
             selective: ch(old.colour.selective, new.colour.selective),
             grey_enabled: ch(old.colour.grey.enabled, new.colour.grey.enabled),
             grey_weights: ch3(old.colour.grey.weights, new.colour.grey.weights),
-            input: (old.input != new.input).then(|| new.input.clone()).flatten(),
+            // Every field here is "not set" when absent, so taking the profile
+            // off needs a value of its own to be told from never touching it.
+            input: (old.input != new.input).then(|| new.input.clone().unwrap_or_else(crate::InputProfile::none)),
         }
     }
 
@@ -319,6 +321,27 @@ mod tests {
 
     fn base() -> ProcessParams {
         default_params_for(&builtin_profiles()[0])
+    }
+
+    /// Taking a scanner profile off is an edit like any other: it was dropped
+    /// on the way to `roll.json`, so the profile was back at the next reload
+    /// and in every export.
+    #[test]
+    fn taking_a_scanner_profile_off_is_kept() {
+        let mut with = crate::default_params_for(&nv_film::FilmProfile::generic_positive());
+        with.input =
+            Some(crate::InputProfile { name: "it8".into(), matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], trc: [vec![0.0, 1.0], vec![0.0, 1.0], vec![0.0, 1.0]] });
+        let without = ProcessParams { input: None, ..with.clone() };
+        let diff = Settings::diff(&with, &without);
+        assert!(!diff.is_empty(), "the edit was lost");
+        let saved: Settings = serde_json::from_str(&serde_json::to_string(&diff).unwrap()).unwrap();
+        // A frame without a profile, on a roll that has one.
+        let mut p = with.clone();
+        saved.apply_to(&mut p);
+        assert_eq!(p.input, None);
+        // And back on again.
+        Settings::diff(&without, &with).apply_to(&mut p);
+        assert_eq!(p.input, with.input);
     }
 
     #[test]

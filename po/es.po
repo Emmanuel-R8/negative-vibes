@@ -2413,3 +2413,21 @@ msgstr "Se alinearán y combinarán {} escaneos por fotograma"
 
 msgid "~/Pictures/Scans/&lt;roll&gt; (default)"
 msgstr "~/Pictures/Scans/&lt;carrete&gt; (predeterminada)"
+
+msgid "This looks like uncorrected Kodachrome. Correct its colours and set the levels?"
+msgstr "Parece Kodachrome sin corregir. ¿Corregir los colores y ajustar los niveles?"
+
+msgid "This looks like uncorrected Kodachrome. Correct its colours?"
+msgstr "Parece Kodachrome sin corregir. ¿Corregir los colores?"
+
+msgid "This does not look like Kodachrome. Treat it as an ordinary slide and set the levels?"
+msgstr "No parece Kodachrome. ¿Tratarla como una diapositiva normal y ajustar los niveles?"
+
+msgid "This does not look like Kodachrome. Treat it as an ordinary slide?"
+msgstr "No parece Kodachrome. ¿Tratarla como una diapositiva normal?"
+
+msgid "The levels of this picture have not been set. Set them automatically?"
+msgstr "Los niveles de esta imagen no están ajustados. ¿Ajustarlos automáticamente?"
+
+msgid "Dismiss"
+msgstr "Descartar"

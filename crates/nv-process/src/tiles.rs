@@ -560,6 +560,19 @@ mod tests {
         assert_eq!(render_full(&raw, &frozen, 2), render(&Proxy::from_raw(&raw, usize::MAX), &frozen));
     }
 
+    /// Kodachrome with its colour cast removed still tiles into exactly the
+    /// whole picture: the cast removal uses the frozen range like any other.
+    #[test]
+    fn kodachrome_tiles_without_seams_too() {
+        let raw = scan(1100, 600);
+        let mut params = default_params_for(&builtin_profiles()[2]);
+        params.image_type = ImageType::Kodachrome;
+        params.conversion.cast_removal = 1.0;
+        let frozen = freeze(&Proxy::from_raw(&raw, usize::MAX), &params);
+        assert!(frozen.conversion.positive_range.is_some());
+        assert_eq!(render_full(&raw, &frozen, 2), render(&Proxy::from_raw(&raw, usize::MAX), &frozen));
+    }
+
     #[test]
     fn without_freezing_the_tiles_would_not_agree() {
         // The reason freeze exists: each tile would measure its own range.

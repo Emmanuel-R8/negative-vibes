@@ -133,6 +133,17 @@ fn curve(t: &[u8], name: &'static str) -> Result<Vec<f32>, IccError> {
 }
 
 impl InputProfile {
+    /// What settings store for "no profile, whatever the roll says": a nameless
+    /// one that changes nothing, which an older version reads without harm.
+    pub fn none() -> Self {
+        let line = || (0..CURVE_POINTS).map(|i| i as f32 / (CURVE_POINTS - 1) as f32).collect::<Vec<f32>>();
+        Self { name: String::new(), matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], trc: [line(), line(), line()] }
+    }
+
+    pub fn is_none(&self) -> bool {
+        self.name.is_empty()
+    }
+
     /// Read the matrix and curves out of an RGB matrix/TRC ICC profile.
     pub fn from_icc(name: &str, icc: &[u8]) -> Result<Self, IccError> {
         if icc.len() < 132 {

@@ -18,6 +18,7 @@ pub mod params;
 pub mod proxy;
 pub mod settings;
 pub mod straighten;
+pub mod suggest;
 pub mod tiles;
 mod tone;
 
@@ -219,6 +220,9 @@ fn paint_marks(toned: &mut [f32], mask: &[u8], colour: [f32; 3]) {
 /// channel is bounded separately, by `tone::CLIP_BUDGET`.
 const AUTO_LEVELS_LOW: f32 = 0.02;
 const AUTO_LEVELS_HIGH: f32 = 0.98;
+/// Where the lower quartile of a slide may be darkened to by auto levels, in
+/// linear light: a mostly bright slide must not have its ground sunk to black.
+const SLIDE_SHADOW_FLOOR: f32 = 0.04;
 
 /// Auto levels for the frame (F§5.1: the thresholds measure the black and white
 /// points, which `tone::auto_tone` then maps to the targets a little inside the
@@ -230,7 +234,17 @@ pub fn auto_tone(proxy: &Proxy, params: &ProcessParams) -> ToneParams {
     }
     let neutral = ProcessParams { tone: ToneParams::default(), ..params.clone() };
     let converted = convert(proxy, &neutral);
-    let t = tone::auto_tone(&converted, proxy.width, proxy.height, params.conversion.region.or(Some([0.0, 0.0, 1.0, 1.0])), AUTO_LEVELS_LOW, AUTO_LEVELS_HIGH, params.tone.balance);
+    let shadow_floor = params.image_type.is_positive().then_some(SLIDE_SHADOW_FLOOR);
+    let t = tone::auto_tone_keeping(
+        &converted,
+        proxy.width,
+        proxy.height,
+        params.conversion.region.or(Some([0.0, 0.0, 1.0, 1.0])),
+        AUTO_LEVELS_LOW,
+        AUTO_LEVELS_HIGH,
+        params.tone.balance,
+        shadow_floor,
+    );
     ToneParams { contrast: params.tone.contrast, ..t }
 }
 

@@ -159,7 +159,15 @@ fn apply_contrast(v: f32, contrast: f32) -> f32 {
 /// guessed here: equalising channel medians turned the tulip wall blue-green,
 /// because the scene is mostly red and green. Cast removal is a fit in the
 /// conversion, and the grey pipette is for the rest.
+#[cfg(test)]
 pub fn auto_tone(converted: &[f32], w: usize, h: usize, region: Option<[f32; 4]>, low: f32, high: f32, balance: [f32; 3]) -> ToneParams {
+    auto_tone_keeping(converted, w, h, region, low, high, balance, None)
+}
+
+/// [`auto_tone`], with an optional shadow floor for slides: see `shadow_floor`
+/// in the midtone step below.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn auto_tone_keeping(converted: &[f32], w: usize, h: usize, region: Option<[f32; 4]>, low: f32, high: f32, balance: [f32; 3], shadow_floor: Option<f32>) -> ToneParams {
     let (x0, x1, y0, y1) = crate::conversion::interior(w, h, region);
 
     const BINS: usize = 2048;
@@ -237,7 +245,17 @@ pub fn auto_tone(converted: &[f32], w: usize, h: usize, region: Option<[f32; 4]>
 
     // Median after the black/white stretch, moved to [`MEDIAN_TARGET`].
     let v = ((med - bp) / (wp - bp)).clamp(0.01, 0.99);
-    let midtone = (v.ln() / MEDIAN_TARGET.ln()).clamp(0.4, 2.5);
+    let mut midtone = (v.ln() / MEDIAN_TARGET.ln()).clamp(0.4, 2.5);
+    // A slide that is mostly bright has a high median, so the midtone above
+    // darkens its ground to black. With a shadow floor, the midtone is held up
+    // far enough that the lower quartile lands no lower than the floor. A
+    // picture with midtone 1.0 or more is not darkened, so it is left alone.
+    if let Some(f) = shadow_floor.filter(|_| midtone < 1.0) {
+        let q = quantile(&hist, 0.25);
+        let s = ((q - bp) / (wp - bp)).clamp(0.01, 0.99);
+        let limit = (s.ln() / f.ln()).min(1.0);
+        midtone = midtone.max(limit);
+    }
     ToneParams { black_point: bp, white_point: wp, midtone, contrast: 0.0, balance, curves: Default::default() }
 }
 
@@ -423,5 +441,65 @@ mod tests {
     fn identity_curves_change_nothing() {
         let px = [0.1, 0.4, 0.8];
         assert_eq!(apply_tone(&px, &ToneParams::default()), px.to_vec());
+    }
+
+    /// A slide that is mostly bright sky has a high median, and auto levels
+    /// darkens it until the ground is black. A shadow floor holds the midtone
+    /// up so the lower quartile of the slide stays visible.
+    #[test]
+    fn a_bright_slide_keeps_its_shadows_under_a_floor() {
+        let (w, h) = (200, 100);
+        let mut px = vec![0.0f32; w * h * 3];
+        for i in 0..w * h {
+            let (x, y) = (i % w, i / w);
+            let fx = x as f32 / w as f32;
+            // Top 65% sky, bottom 35% dark ground.
+            let v = if y < h * 65 / 100 { 0.5 + 0.3 * fx } else { 0.02 + 0.10 * fx };
+            px[i * 3..i * 3 + 3].fill(v);
+        }
+        let none = auto_tone_keeping(&px, w, h, None, 0.02, 0.98, [1.0; 3], None);
+        let floor = auto_tone_keeping(&px, w, h, None, 0.02, 0.98, [1.0; 3], Some(0.04));
+        assert!(floor.midtone > none.midtone, "floor {} against none {}", floor.midtone, none.midtone);
+        let lower_quartile = |t: &ToneParams| {
+            let out = apply_tone(&px, t);
+            let mut luma: Vec<f32> = out.chunks(3).map(|p| p[1]).collect();
+            luma.sort_by(f32::total_cmp);
+            luma[luma.len() / 4]
+        };
+        assert!(lower_quartile(&floor) >= 0.035, "with the floor: {}", lower_quartile(&floor));
+        assert!(lower_quartile(&none) < 0.035, "without the floor: {}", lower_quartile(&none));
+    }
+
+    /// The floor must not switch darkening off for a picture with no dark part:
+    /// a light frame still has its midtone pulled below one.
+    #[test]
+    fn a_light_picture_with_no_dark_part_is_still_darkened_under_a_floor() {
+        let (w, h) = (400, 40);
+        let px: Vec<f32> = (0..w * h)
+            .flat_map(|i| {
+                let v = ((i % w) as f32 / (w - 1) as f32).sqrt();
+                [v, v, v]
+            })
+            .collect();
+        let t = auto_tone_keeping(&px, w, h, None, 0.02, 0.98, [1.0; 3], Some(0.04));
+        assert!(t.midtone < 1.0, "{t:?}");
+    }
+
+    /// A dark picture already has a midtone above one, and the floor leaves
+    /// it exactly as it was.
+    #[test]
+    fn a_dark_picture_is_unchanged_by_the_shadow_floor() {
+        let (w, h) = (400, 40);
+        let px: Vec<f32> = (0..w * h)
+            .flat_map(|i| {
+                let t = (i % w) as f32 / (w - 1) as f32;
+                let v = t.powi(4);
+                [v, v, v]
+            })
+            .collect();
+        let none = auto_tone_keeping(&px, w, h, None, 0.02, 0.98, [1.0; 3], None);
+        let floor = auto_tone_keeping(&px, w, h, None, 0.02, 0.98, [1.0; 3], Some(0.04));
+        assert!(none.midtone > 1.0, "{none:?}");
+        assert_eq!(none, floor);
     }
 }

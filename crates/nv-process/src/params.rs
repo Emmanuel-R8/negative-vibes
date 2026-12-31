@@ -49,6 +49,8 @@ pub struct ConversionParams {
     pub auto_ccr: bool,
     /// Colour cast removal in [0, 1]: how far red and blue are lined up with
     /// green along the picture's own neutral axis (DESIGN.md §7.4 step 5).
+    /// On Kodachrome slides it instead undoes the film's fixed per-channel
+    /// contrast mismatch and shares one white, see `conversion::normalise_positive`.
     pub cast_removal: f32,
     /// Per-channel `D_max` fixed by roll analysis. `None` measures it on the
     /// picture, which makes every frame of a roll find its own range.

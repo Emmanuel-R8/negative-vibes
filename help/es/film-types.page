@@ -8,4 +8,6 @@
   <title>Identificar la película</title>
   <p>Usa <gui>Negativo en color</gui> para una tira con máscara naranja y <gui>Negativo en B/N</gui> para negativos en blanco y negro. Una diapositiva ya muestra la escena en positivo. Elige Kodachrome si la película está identificada como tal.</p>
   <p>En <gui>Conversión</gui>, selecciona el perfil de la película si lo conoces. El perfil genérico sirve como punto de partida. La captura y la limpieza por infrarrojos requieren <gui>Negativo en color</gui>. Para los demás tipos, elige la limpieza por software.</p>
+  <p>Los escaneos de Kodachrome salen demasiado azules. <gui>Eliminar dominante</gui> lo corrige. Pon <gui>Perfil del escáner</gui> en <gui>Ninguno</gui>, salvo que el perfil se haya hecho con una carta Kodachrome.</p>
+  <p>Una barra sobre la imagen propone corregir el color o los niveles cuando parece necesario. Nada cambia hasta que pulsas <gui>Aplicar</gui>, y puedes deshacerlo. Si cierras la barra, no vuelve a preguntar por ese fotograma hasta que reinicies la aplicación.</p>
 </page>
