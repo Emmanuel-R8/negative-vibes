@@ -1734,7 +1734,7 @@ mod tests {
         let proxy = crate::Proxy::new(W, H, 1, px).with_ir(vec![0.9; W * H]);
         let mut p = crate::default_params_for(&nv_film::builtin_profiles()[0]);
         p.dust.mode = DustMode::Mark;
-        for kind in [crate::ImageType::BwNegative, crate::ImageType::Positive, crate::ImageType::Kodachrome] {
+        for kind in [crate::ImageType::BwNegative, crate::ImageType::Kodachrome] {
             p.image_type = kind;
             p.dust.method = DustMethod::Infrared;
             assert!(crate::convert_stage(&proxy, &p).1.is_none(), "unexpected automatic mask on {kind:?}");

@@ -104,7 +104,7 @@ impl Window {
     }
 
     /// Software detection is opt-in. An existing IR plane is only usable on
-    /// a colour negative, even when the file was imported or reclassified.
+    /// film that lets infrared through, even when the file was imported or reclassified.
     pub(super) fn update_dust_availability(&self) {
         let imp = self.imp();
         let has_ir = imp.proxy.borrow().as_ref().is_some_and(|p| p.ir.is_some());

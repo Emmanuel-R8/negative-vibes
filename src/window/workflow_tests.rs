@@ -257,7 +257,16 @@ fn check_infrared_guard(win: &Window) {
     let toast = || imp.notification.borrow().as_ref().unwrap().title().unwrap();
     ir.set_active(true);
     assert!(win.scan_with_ir() && ir.is_sensitive() && mode.is_sensitive());
-    for (index, kind) in [(1, ImageType::BwNegative), (2, ImageType::Positive), (3, ImageType::Kodachrome)] {
+    // Slides record infrared; only E-6 ones find dust in it.
+    for (index, kind, detects) in [(2, ImageType::Positive, true), (3, ImageType::Kodachrome, false)] {
+        film.set_selected(index);
+        assert_eq!(win.effective_params(1).image_type, kind);
+        assert!(win.scan_with_ir() && ir.is_active() && ir.is_sensitive(), "{kind:?}");
+        assert_eq!(mode.is_sensitive(), detects, "{kind:?}");
+        assert_eq!(note.property::<bool>("visible"), !detects, "{kind:?}");
+    }
+    {
+        let (index, kind) = (1, ImageType::BwNegative);
         film.set_selected(index);
         assert_eq!(win.effective_params(1).image_type, kind);
         assert_eq!(toast(), scan_settings::infrared_warning());
@@ -266,10 +275,11 @@ fn check_infrared_guard(win: &Window) {
         assert!(note.property::<bool>("visible"));
         assert_eq!(note.subtitle().as_deref(), Some(scan_settings::infrared_warning()));
         ir.set_active(true);
+        assert_eq!(toast(), scan_settings::infrared_blocked());
         assert!(!ir.is_active() && !win.scan_with_ir());
         win.start_final_scan_of(1, None);
         assert!(!win.scan_with_ir());
-        assert_eq!(toast(), tr("Scanning without infrared. Only colour negatives support infrared."));
+        assert_eq!(toast(), tr("Scanning without infrared. Black and white film blocks infrared."));
         win.handle_scan_event(ScanEvent::Cancelled);
     }
     // Blocking IR does not edit the preference or silently run another filter.
@@ -291,7 +301,7 @@ fn check_infrared_guard(win: &Window) {
     assert!(win.scan_with_ir() && !ir.is_active());
     win.handle_scan_event(ScanEvent::Cancelled);
     film.set_selected(0);
-    imp.roll.borrow_mut().as_mut().unwrap().frame_mut(2).unwrap().overrides.image_type = Some(ImageType::Positive);
+    imp.roll.borrow_mut().as_mut().unwrap().frame_mut(2).unwrap().overrides.image_type = Some(ImageType::BwNegative);
     win.set_selection(vec![1, 2], Some(1));
     assert!(!ir.is_sensitive() && !method.is_sensitive());
     win.select_only(Some(1));

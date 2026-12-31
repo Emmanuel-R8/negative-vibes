@@ -800,8 +800,8 @@ msgstr "Segueix el sistema"
 msgid "For JPEG, PNG and TIFF"
 msgstr "Per a JPEG, PNG i TIFF"
 
-msgid "For dust and scratch removal on colour negatives only. Adds a second pass."
-msgstr "Només per a negatius en color. Afegeix una passada per detectar pols i ratllades."
+msgid "Records dust and scratches in a second pass, kept with the scan"
+msgstr "Registra la pols i les ratllades en una segona passada, que es desa amb l’escaneig"
 
 msgid "For shadows, midtones and highlights separately"
 msgstr "Per separat per a les ombres, els tons mitjans i les llums"
@@ -1010,8 +1010,8 @@ msgstr "Inclou-la a tota la selecció"
 msgid "Include location in exports"
 msgstr "Inclou la ubicació en exportar"
 
-msgid "Infrared is only available for colour negatives. Use software dust removal."
-msgstr "L’infraroig només està disponible per a negatius en color. Fes servir l’eliminació de pols per programari."
+msgid "Infrared cannot find dust on this film. Use software dust removal."
+msgstr "L’infraroig no permet detectar la pols en aquesta pel·lícula. Fes servir l’eliminació de pols per programari."
 
 msgid "Infrared"
 msgstr "Infraroig"
@@ -1019,8 +1019,8 @@ msgstr "Infraroig"
 msgid "Infrared channel available"
 msgstr "Canal infraroig disponible"
 
-msgid "Infrared masks require colour negatives scanned with infrared. For other frames, choose Software in Detail."
-msgstr "Les màscares per infraroig requereixen negatius en color escanejats amb infraroig. Per als altres fotogrames, tria Programari a Detall."
+msgid "Infrared masks require colour negatives or E-6 slides scanned with infrared. For other frames, choose Software in Detail."
+msgstr "Les màscares per infraroig requereixen negatius en color o diapositives E-6 escanejats amb infraroig. Per als altres fotogrames, tria Programari a Detall."
 
 msgid "Infrared needs the infrared plane; software looks for specks in the picture itself"
 msgstr "El mètode per infraroigs necessita aquest canal. El mètode per programari cerca taques a la imatge."
@@ -1832,8 +1832,11 @@ msgstr "Nom de l’escàner (automàtic si es deixa buit)"
 msgid "Scanner"
 msgstr "Escàner"
 
-msgid "Scanning without infrared. Only colour negatives support infrared."
-msgstr "S’està escanejant sense infraroigs. La captura infraroja només està disponible per a negatius en color."
+msgid "Scanning without infrared. Black and white film blocks infrared."
+msgstr "S’està escanejant sense infraroigs. La pel·lícula en blanc i negre bloqueja l’infraroig."
+
+msgid "Black and white film blocks infrared"
+msgstr "La pel·lícula en blanc i negre bloqueja l’infraroig"
 
 msgid "Scanning"
 msgstr "Escaneig"

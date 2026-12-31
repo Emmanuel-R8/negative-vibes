@@ -675,9 +675,11 @@ the same filtering and repair. It is the tool for silver B&W negatives and for s
 infrared. On the B&W test negative it still marks some sunglass reflections and glass
 highlights at the default; that is its known limit.
 
-**Which film.** Only colour negatives allow infrared acquisition and automatic infrared
-dust removal. The effective image type of the frame being scanned controls the lamp, even
-when another frame is being edited. For B&W negatives and slides, including Kodachrome, the
+**Which film.** Colour negatives and E-6 slides use infrared for automatic dust removal.
+Kodachrome records it as well, so that it can be used later without a rescan, but its dyes
+block part of it and dust is not looked for there. Silver B&W negatives block it altogether
+and skip the pass. The effective image type of the frame being scanned controls the lamp, even
+when another frame is being edited. For B&W negatives and Kodachrome the
 app warns the user and leaves software detection available as an explicit choice.
 
 **Brush masks.** Three canvas tools: **Protect** (leave the picture alone here: stars,

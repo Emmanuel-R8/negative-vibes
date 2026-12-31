@@ -4,6 +4,7 @@
 use crate::i18n::tr;
 use adw::prelude::*;
 use adw::subclass::prelude::ObjectSubclassIsExt;
+use nv_process::params::ImageType;
 
 use super::Window;
 use crate::prefs::Prefs;
@@ -19,11 +20,15 @@ pub(super) fn dpi_label(dpi: u32) -> String {
 }
 
 pub(super) fn infrared_warning() -> &'static str {
-    tr("Infrared is only available for colour negatives. Use software dust removal.")
+    tr("Infrared cannot find dust on this film. Use software dust removal.")
+}
+
+pub(super) fn infrared_blocked() -> &'static str {
+    tr("Black and white film blocks infrared")
 }
 
 pub(super) fn infrared_description() -> &'static str {
-    tr("For dust and scratch removal on colour negatives only. Adds a second pass.")
+    tr("Records dust and scratches in a second pass, kept with the scan")
 }
 
 /// "11.8 MB" or "482 MB": a size a person can read.
@@ -157,8 +162,18 @@ impl Window {
     /// An inspector change affects every selected frame. A mixed selection
     /// cannot enable infrared, even if the focused negative supports it.
     pub(super) fn selection_allows_ir(&self) -> bool {
+        self.selection_is_all(ImageType::supports_infrared)
+    }
+
+    /// Whether a scan of the selection can keep an infrared plane, whether or
+    /// not dust can be found in it.
+    pub(super) fn selection_records_ir(&self) -> bool {
+        self.selection_is_all(ImageType::records_infrared)
+    }
+
+    fn selection_is_all(&self, rule: fn(ImageType) -> bool) -> bool {
         let imp = self.imp();
-        if !imp.proc_params.borrow().as_ref().is_some_and(|p| p.image_type.supports_infrared()) {
+        if !imp.proc_params.borrow().as_ref().is_some_and(|p| rule(p.image_type)) {
             return false;
         }
         let selected = imp.selected_frames.borrow();
@@ -167,9 +182,7 @@ impl Window {
         }
         let roll = imp.roll.borrow();
         let Some(roll) = roll.as_ref() else { return false };
-        selected.iter().all(|i| {
-            roll.frame(*i).is_some_and(|f| f.overrides.image_type.or(roll.settings.process.image_type).unwrap_or(nv_process::params::ImageType::ColourNegative).supports_infrared())
-        })
+        selected.iter().all(|i| roll.frame(*i).is_some_and(|f| rule(f.overrides.image_type.or(roll.settings.process.image_type).unwrap_or(ImageType::ColourNegative))))
     }
 
     fn ir_requested(&self) -> bool {
@@ -181,12 +194,12 @@ impl Window {
     pub fn scan_with_ir(&self) -> bool {
         self.imp().device_ir.get()
             && self.ir_requested()
-            && self.imp().scan_target.get().map_or_else(|| self.selection_allows_ir(), |i| self.effective_params(i).image_type.supports_infrared())
+            && self.imp().scan_target.get().map_or_else(|| self.selection_records_ir(), |i| self.effective_params(i).image_type.records_infrared())
     }
 
     pub(super) fn warn_if_ir_skipped(&self) {
         if self.imp().device_ir.get() && self.ir_requested() && !self.scan_with_ir() {
-            self.show_toast(tr("Scanning without infrared. Only colour negatives support infrared."));
+            self.show_toast(tr("Scanning without infrared. Black and white film blocks infrared."));
         }
     }
 
@@ -314,10 +327,10 @@ impl Window {
             if win.imp().updating_ui.get() {
                 return;
             }
-            if !win.selection_allows_ir() {
+            if !win.selection_records_ir() {
                 if r.is_active() {
                     r.set_active(false);
-                    win.show_toast(infrared_warning());
+                    win.show_toast(infrared_blocked());
                 }
                 return;
             }
@@ -377,15 +390,15 @@ impl Window {
     /// "1714 × 1150 px, 11.3 MB at 16 bit" for the rectangle on the preview.
     pub(super) fn update_scan_size(&self) {
         self.update_passes_rows();
-        let allowed = self.selection_allows_ir();
+        let allowed = self.selection_records_ir();
         let capture_ir = allowed && self.ir_requested();
         if let Some(r) = self.imp().ir_row.borrow().as_ref() {
-            // Preserve the roll's preference for its colour negatives.
+            // Preserve the roll's preference for its other frames.
             let was_updating = self.imp().updating_ui.replace(true);
             r.set_active(capture_ir);
             self.imp().updating_ui.set(was_updating);
             r.set_sensitive(allowed);
-            r.set_subtitle(if allowed { infrared_description() } else { infrared_warning() });
+            r.set_subtitle(if allowed { infrared_description() } else { infrared_blocked() });
         }
         let Some(row) = self.imp().scan_size_row.borrow().clone() else { return };
         let Some(window) = self.imp().film_window_mm.get() else {

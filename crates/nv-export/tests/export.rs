@@ -99,7 +99,7 @@ fn dust_pair_keeps_photo_untouched_and_places_mask_in_export_coordinates() {
     assert_ne!(photo.path.parent(), second.path.parent());
     assert!(photo.path.exists() && second.path.exists() && mask.exists() && other_mask.exists());
     // A stored IR channel cannot override a later change of film type.
-    p.image_type = nv_process::ImageType::Positive;
+    p.image_type = nv_process::ImageType::Kodachrome;
     assert!(matches!(nv_export::export_dust_pair(&raw, &p, orient, 0.0, &dir, "slide", &|_| {}, &cancel), Err(ExportError::InfraredUnavailable)));
     assert!(!dir.join("slide-dust").exists());
 }

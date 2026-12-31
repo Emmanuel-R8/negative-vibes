@@ -18,9 +18,17 @@ pub enum ImageType {
 }
 
 impl ImageType {
-    /// Only colour negatives can use the infrared pass and its dust mask.
+    /// Whether infrared shows the dust and not the picture, so that dust can
+    /// be found in it: colour negatives and E-6 slides, whose dyes let it
+    /// through. Kodachrome's cyan dye blocks part of it, and silver all of it.
     pub fn supports_infrared(self) -> bool {
-        self == ImageType::ColourNegative
+        matches!(self, ImageType::ColourNegative | ImageType::Positive)
+    }
+
+    /// Whether an infrared pass is worth keeping with the scan. Kodachrome's
+    /// is not used for dust yet, but getting it later would need a rescan.
+    pub fn records_infrared(self) -> bool {
+        self != ImageType::BwNegative
     }
 
     /// Slides, which are not inverted.

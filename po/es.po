@@ -800,8 +800,8 @@ msgstr "Seguir el sistema"
 msgid "For JPEG, PNG and TIFF"
 msgstr "Para JPEG, PNG y TIFF"
 
-msgid "For dust and scratch removal on colour negatives only. Adds a second pass."
-msgstr "Solo para negativos de color. Añade una pasada para detectar polvo y arañazos."
+msgid "Records dust and scratches in a second pass, kept with the scan"
+msgstr "Registra el polvo y los arañazos en una segunda pasada, que se guarda con el escaneo"
 
 msgid "For shadows, midtones and highlights separately"
 msgstr "Por separado para sombras, tonos medios y luces"
@@ -1010,8 +1010,8 @@ msgstr "Incluir en toda la selección"
 msgid "Include location in exports"
 msgstr "Incluir ubicación al exportar"
 
-msgid "Infrared is only available for colour negatives. Use software dust removal."
-msgstr "El infrarrojo solo está disponible para negativos de color. Usa la limpieza de polvo por software."
+msgid "Infrared cannot find dust on this film. Use software dust removal."
+msgstr "El infrarrojo no permite detectar el polvo en esta película. Usa la limpieza de polvo por software."
 
 msgid "Infrared"
 msgstr "Infrarrojo"
@@ -1019,8 +1019,8 @@ msgstr "Infrarrojo"
 msgid "Infrared channel available"
 msgstr "Canal infrarrojo disponible"
 
-msgid "Infrared masks require colour negatives scanned with infrared. For other frames, choose Software in Detail."
-msgstr "Las máscaras por infrarrojos requieren negativos de color escaneados con infrarrojos. Para otros fotogramas, elige Software en Detalle."
+msgid "Infrared masks require colour negatives or E-6 slides scanned with infrared. For other frames, choose Software in Detail."
+msgstr "Las máscaras por infrarrojos requieren negativos de color o diapositivas E-6 escaneados con infrarrojos. Para otros fotogramas, elige Software en Detalle."
 
 msgid "Infrared needs the infrared plane; software looks for specks in the picture itself"
 msgstr "El método por infrarrojos requiere ese canal. El método por software busca motas en la propia imagen."
@@ -1832,8 +1832,11 @@ msgstr "Nombre del escáner (automático si se deja vacío)"
 msgid "Scanner"
 msgstr "Escáner"
 
-msgid "Scanning without infrared. Only colour negatives support infrared."
-msgstr "Escaneando sin infrarrojos. La captura infrarroja solo está disponible para negativos de color."
+msgid "Scanning without infrared. Black and white film blocks infrared."
+msgstr "Escaneando sin infrarrojos. La película en blanco y negro bloquea el infrarrojo."
+
+msgid "Black and white film blocks infrared"
+msgstr "La película en blanco y negro bloquea el infrarrojo"
 
 msgid "Scanning"
 msgstr "Escaneo"

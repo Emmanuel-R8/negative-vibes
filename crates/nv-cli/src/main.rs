@@ -64,13 +64,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_colour_negative_can_request_infrared() {
-        for kind in ["bw-negative", "bw", "grey", "gray", "slide", "reversal", "positive", "kodachrome"] {
+    fn every_film_but_black_and_white_can_request_infrared() {
+        for kind in ["bw-negative", "bw", "grey", "gray"] {
             let Cmd::Scan(args) = Cli::try_parse_from(["nv-cli", "scan", "--ir", "--image-type", kind]).unwrap().command else { unreachable!() };
             assert!(!args.capture_infrared());
         }
-        let Cmd::Scan(args) = Cli::try_parse_from(["nv-cli", "scan", "--ir", "--image-type", "colour-negative"]).unwrap().command else { unreachable!() };
-        assert!(args.capture_infrared());
+        for kind in ["colour-negative", "slide", "reversal", "positive", "kodachrome"] {
+            let Cmd::Scan(args) = Cli::try_parse_from(["nv-cli", "scan", "--ir", "--image-type", kind]).unwrap().command else { unreachable!() };
+            assert!(args.capture_infrared(), "{kind}");
+        }
         assert!(Cli::try_parse_from(["nv-cli", "scan", "--ir", "--image-type", "bw-negatve"]).is_err());
     }
 }

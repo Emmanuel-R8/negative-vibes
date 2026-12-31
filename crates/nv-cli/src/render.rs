@@ -280,7 +280,7 @@ pub fn run(args: RenderArgs) -> anyhow::Result<()> {
     // the command line override what they chose.
     let mut params = params;
     if params.dust.mode != nv_process::DustMode::Off && params.dust.method == nv_process::DustMethod::Infrared && !image_type.supports_infrared() {
-        eprintln!("Infrared is only available for colour negatives. Dust removal is off. Use --dust-method software for this film.");
+        eprintln!("Infrared cannot find dust on this film. Dust removal is off. Use --dust-method software for this film.");
         params.dust.mode = nv_process::DustMode::Off;
     }
     if !args.no_auto_tone {

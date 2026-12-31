@@ -33,7 +33,7 @@ impl Window {
             let method = match p.dust.method {
                 nv_process::DustMethod::Software => tr("Software"),
                 nv_process::DustMethod::Infrared if p.image_type.supports_infrared() && raw.has_ir => tr("Infrared"),
-                _ => return Err(tr("Infrared masks require colour negatives scanned with infrared. For other frames, choose Software in Detail.")),
+                _ => return Err(tr("Infrared masks require colour negatives or E-6 slides scanned with infrared. For other frames, choose Software in Detail.")),
             };
             if !methods.contains(&method) {
                 methods.push(method);

@@ -132,7 +132,7 @@ fn an_existing_ir_plane_is_ignored_when_exporting_other_film_types() {
     let proxy = Proxy::from_raw(&raw, usize::MAX);
     assert!(proxy.ir.is_some());
     let mut params = default_params_for(&builtin_profiles()[0]);
-    for kind in [ImageType::BwNegative, ImageType::Positive, ImageType::Kodachrome] {
+    for kind in [ImageType::BwNegative, ImageType::Kodachrome] {
         params.image_type = kind;
         let mut frozen = freeze(&proxy, &params);
         assert!(frozen.dust.ir_shift.is_none(), "registered infrared on {kind:?}");

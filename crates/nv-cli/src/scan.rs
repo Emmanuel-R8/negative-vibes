@@ -71,14 +71,14 @@ fn parse_area(s: &str) -> Result<[f64; 4], String> {
 
 impl ScanArgs {
     pub(super) fn capture_infrared(&self) -> bool {
-        self.ir && self.image_type.supports_infrared()
+        self.ir && self.image_type.records_infrared()
     }
 }
 
 pub fn run(args: ScanArgs) -> anyhow::Result<()> {
     let with_ir = args.capture_infrared();
     if args.ir && !with_ir {
-        eprintln!("Scanning without infrared. Infrared is only available for colour negatives.");
+        eprintln!("Scanning without infrared. Black and white film blocks infrared.");
     }
     let worker = AcquireWorker::spawn(args.quirks.clone());
     worker.probe();

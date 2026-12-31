@@ -277,7 +277,7 @@ mod pipeline_tests {
     }
 
     #[test]
-    fn only_colour_negatives_use_infrared_even_with_a_manual_mask() {
+    fn film_that_blocks_infrared_does_not_use_it_even_with_a_manual_mask() {
         let (w, h) = (96usize, 96usize);
         let pixels: Vec<f32> = (0..w * h)
             .flat_map(|i| {
@@ -306,7 +306,7 @@ mod pipeline_tests {
         for kind in [ImageType::ColourNegative, ImageType::BwNegative, ImageType::Positive, ImageType::Kodachrome] {
             p.image_type = kind;
             let out = crate::render_toned_q(&proxy, &p, crate::Quality::Preview);
-            assert_eq!(out[ir_spot..ir_spot + 3] == p.dust.mark, kind == ImageType::ColourNegative, "{kind:?}");
+            assert_eq!(out[ir_spot..ir_spot + 3] == p.dust.mark, matches!(kind, ImageType::ColourNegative | ImageType::Positive), "{kind:?}");
             assert_eq!(out[brush..brush + 3], p.dust.mark, "manual mask lost on {kind:?}");
         }
         assert!(ImageType::Kodachrome.is_positive() && ImageType::Positive.is_positive() && !ImageType::ColourNegative.is_positive());
