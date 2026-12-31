@@ -1045,7 +1045,8 @@ the bottom. The Scan a Roll guide docks beside the picture in a third split view
   menu, the **Scan** split button (Scan Selected Frames, Scan All Frames, Scan Raw Only), Export,
   the export queue, Open Roll and the inspector toggle. Undo and redo are actions (Ctrl+Z,
   Ctrl+Y), not header buttons.
-- **Frames sidebar:** for each frame the picture as scanned beside the corrected one, with number,
+- **Frames sidebar:** for each frame the picture as scanned beside the corrected one (a click shows
+  that one on the canvas, an outline marks it, and an edit goes back to the corrected look), with number,
   state and keep/reject; Add Frame, Detect
   Frames, or **Next Frame** on a manual-advance scanner.
 - **Canvas:** a custom widget with zoom and pan, the frame rectangle with handles (Shift locks

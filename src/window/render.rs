@@ -8,6 +8,18 @@ use nv_process::Histogram;
 
 use super::Window;
 
+/// The proxy as the as-scanned side shows it: its own size, no conversion and no tone. The
+/// levels count the brightness of those pixels.
+fn as_scanned_pixels(proxy: &nv_process::Proxy) -> (usize, usize, Vec<u8>, [u32; 256]) {
+    let (w, h, rgba) = proxy.thumbnail_rgba(proxy.width.max(proxy.height) as u32);
+    let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let mut levels = [0u32; 256];
+    for p in rgb.as_chunks::<3>().0 {
+        levels[(p[0] as usize + p[1] as usize + p[2] as usize) / 3] += 1;
+    }
+    (w as usize, h as usize, rgb, levels)
+}
+
 impl Window {
     /// Render the proxy with the current parameters. Only one render runs at
     /// a time; changes that arrive meanwhile collapse into one more render
@@ -21,6 +33,11 @@ impl Window {
         let (Some(proxy), Some(params)) = (imp.proxy.borrow().clone(), imp.proc_params.borrow().clone()) else {
             return;
         };
+        // Decided now: a side changed while this renders starts another render (render_dirty).
+        let raw = match *imp.selected_frame.borrow() {
+            Some(idx) => imp.raw_view.borrow().contains(&idx),
+            None => false,
+        };
         imp.render_busy.set(true);
         imp.render_dirty.set(false);
         let cache = imp.render_cache.clone();
@@ -29,9 +46,14 @@ impl Window {
         let weak = self.downgrade();
         glib::MainContext::default().spawn_local(async move {
             let done = gio::spawn_blocking(move || {
-                let out = nv_process::render_cached(&proxy, &params, &cache);
-                let hist = Histogram::from_rgb8(&out.rgb);
-                (proxy.width, proxy.height, out.rgb, hist, out.levels)
+                let (w, h, rgb, levels) = if raw {
+                    as_scanned_pixels(&proxy)
+                } else {
+                    let out = nv_process::render_cached(&proxy, &params, &cache);
+                    (proxy.width, proxy.height, out.rgb, out.levels)
+                };
+                let hist = Histogram::from_rgb8(&rgb);
+                (w, h, rgb, hist, levels)
             })
             .await;
             let Some(win) = weak.upgrade() else { return };

@@ -1928,6 +1928,15 @@ msgstr "Mostrar inspector (Mayús+F9)"
 msgid "Show Preview or Scan"
 msgstr "Alternar vista previa y escaneo"
 
+msgid "Show As Scanned or Corrected"
+msgstr "Alternar tal como se escaneó y corregida"
+
+msgid "Show as scanned"
+msgstr "Mostrar tal como se escaneó"
+
+msgid "Show corrected"
+msgstr "Mostrar corregida"
+
 msgid "Show This Guide at Start"
 msgstr "Mostrar este asistente al iniciar"
 

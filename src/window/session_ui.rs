@@ -39,6 +39,8 @@ impl Window {
         let ids = |indices: &[u32]| indices.iter().filter_map(|i| id_of(*i)).collect::<Vec<_>>();
         let mut preview: Vec<u32> = imp.preview_view.borrow().iter().copied().collect();
         preview.sort_unstable();
+        let mut raw: Vec<u32> = imp.raw_view.borrow().iter().copied().collect();
+        raw.sort_unstable();
         let mut closed: Vec<u32> = imp.suggest_closed.borrow().iter().filter(|(r, _)| r.is_some() && *r == root).map(|(_, i)| *i).collect();
         closed.sort_unstable();
         let page = imp.inspector_stack.borrow().as_ref().and_then(|s| s.visible_child_name()).map(|n| n.to_string()).unwrap_or_default();
@@ -51,6 +53,7 @@ impl Window {
             selected: ids(&self.selected_indices()),
             focused: self.selected().and_then(&id_of),
             preview_view: ids(&preview),
+            as_scanned: ids(&raw),
             suggest_closed: ids(&closed),
             scope: match imp.scope.get() {
                 imp::Scope::Roll => "roll",
@@ -122,6 +125,8 @@ impl Window {
         imp.suggest_closed.borrow_mut().extend(closed.into_iter().map(|idx| (root.clone(), idx)));
         let preview: HashSet<u32> = saved.preview_view.iter().filter_map(|id| index_of(id)).collect();
         imp.preview_view.replace(preview);
+        let raw: HashSet<u32> = saved.as_scanned.iter().filter_map(|id| index_of(id)).collect();
+        imp.raw_view.replace(raw);
 
         let first = selected.first().copied().or_else(|| frames.first().map(|(_, i)| *i));
         let Some(first) = first else { return };

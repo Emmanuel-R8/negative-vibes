@@ -187,6 +187,7 @@ impl Window {
         }
         imp.immich_album.take();
         imp.preview_view.borrow_mut().clear();
+        imp.raw_view.borrow_mut().clear();
         imp.scan_target.set(None);
         imp.scan_area.set(None);
         imp.stroke_points.borrow_mut().clear();

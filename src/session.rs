@@ -19,6 +19,8 @@ pub struct RollSession {
     pub selected: Vec<String>,
     pub focused: Option<String>,
     pub preview_view: Vec<String>,
+    /// Frames shown as scanned (the left sidebar picture, uncorrected).
+    pub as_scanned: Vec<String>,
     /// Frames whose suggestion the person closed.
     pub suggest_closed: Vec<String>,
     /// "roll" or "frame".
@@ -122,6 +124,7 @@ mod tests {
             selected: vec!["a".into(), "c".into()],
             focused: Some("c".into()),
             preview_view: vec!["c".into()],
+            as_scanned: vec!["a".into()],
             suggest_closed: vec!["b".into()],
             scope: "frame".into(),
             zoom: Some(2.0),
@@ -133,6 +136,15 @@ mod tests {
         save_roll(&dir, &session).expect("save");
         assert_eq!(load_roll(&dir), session);
         assert!(!roll_path(&dir).with_file_name("session.json.tmp").exists());
+    }
+
+    #[test]
+    fn roll_session_without_as_scanned_reads_as_none() {
+        let dir = temp_dir("old-file");
+        std::fs::write(roll_path(&dir), r#"{"selected":["a"],"preview_view":["a"]}"#).expect("write");
+        let loaded = load_roll(&dir);
+        assert_eq!(loaded.selected, vec!["a".to_string()]);
+        assert!(loaded.as_scanned.is_empty());
     }
 
     #[test]

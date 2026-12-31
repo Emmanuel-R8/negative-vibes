@@ -117,6 +117,8 @@ pub(crate) mod imp {
         pub batch_loop: Cell<bool>,
         /// Frames the person asked to see the preview of, though they have a scan.
         pub preview_view: RefCell<std::collections::HashSet<u32>>,
+        /// Frames shown as scanned: the left sidebar picture, uncorrected.
+        pub raw_view: RefCell<std::collections::HashSet<u32>>,
         /// The preview that is coming is to be scanned at once.
         pub auto_scan_next: Cell<bool>,
         /// A scan of the IT8 target is under way for the calibration dialog: preview it, scan it
@@ -778,6 +780,7 @@ impl Window {
         let edit_menu = gio::Menu::new();
         edit_menu.append(Some(tr("Rename Frame…")), Some("win.rename-frame"));
         edit_menu.append(Some(tr("Show Preview or Scan")), Some("win.toggle-view"));
+        edit_menu.append(Some(tr("Show As Scanned or Corrected")), Some("win.toggle-as-scanned"));
         edit_menu.append(Some(tr("Copy Adjustments")), Some("win.copy-look"));
         edit_menu.append(Some(tr("Paste Adjustments")), Some("win.paste-look"));
         edit_menu.append(Some(tr("Measure Film Colour…")), Some("win.measure-film-colour"));
@@ -1745,6 +1748,8 @@ impl Window {
         if old.as_ref() == Some(&new_params) {
             return;
         }
+        // A real edit leaves the as-scanned view at once.
+        self.leave_as_scanned(&self.selected_indices());
 
         self.imp().history.borrow_mut().push(new_params.clone(), self.imp().scope.get());
 
@@ -2931,6 +2936,7 @@ impl Window {
             win.update_info_label();
             if saved {
                 win.imp().preview_view.borrow_mut().remove(&frame_idx);
+                win.imp().raw_view.borrow_mut().remove(&frame_idx);
                 if win.selected() == Some(frame_idx) {
                     win.load_selected_frame(frame_idx);
                 }

@@ -40,6 +40,7 @@ impl Window {
         f(&mut p);
         self.sync_widgets(&p);
         *self.imp().proc_params.borrow_mut() = Some(p);
+        self.leave_as_scanned(&self.selected_indices());
         // The handles follow the mouse now, not when the render lands.
         for area in [self.imp().levels_area.borrow(), self.imp().curve_area.borrow()] {
             if let Some(a) = area.as_ref() {

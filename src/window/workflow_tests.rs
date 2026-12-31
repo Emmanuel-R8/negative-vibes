@@ -175,6 +175,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
         split.set_show_sidebar(true);
     }
     check_session(&win);
+    check_sides(&win);
     snapshot(&win, "editing");
     for name in ["immich", "new-roll", "rename-roll", "rename-frame", "selection-metadata", "metadata", "export", "preferences"] {
         gio::prelude::ActionGroupExt::activate_action(&win, name, None);
@@ -203,6 +204,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     assert!(imp.canvas_picture.borrow().as_ref().unwrap().paintable().is_some());
     assert!(imp.last_rgb.borrow().2.len() > 300_000);
     snapshot(&win, "tulipes");
+    check_sides(&win);
     check_dust_pair_export(&win);
     super::batch::check_advance_buttons(&win);
     check_infrared_guard(&win);
@@ -1081,4 +1083,248 @@ fn check_session_edges(win: &Window, home: &std::path::Path, other: &std::path::
         wrong.push("the window's own size was not what was saved");
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The two sidebar pictures of a row: each opens its own picture on the canvas, the outline marks
+/// the one on the canvas, and the view comes back after a trip to another roll. Every canvas picture
+/// is compared with the proxy the canvas renders from. Puts the selection back as it was.
+fn check_sides(win: &Window) {
+    let imp = win.imp();
+    let home = imp.roll_root.borrow().clone().expect("a roll is open");
+    let before = (win.selected_indices(), win.selected());
+    let frames: Vec<u32> = win.all_frame_indices();
+    let both = frames.iter().copied().find(|&i| win.frame_files(i).is_some_and(|(p, s)| p.is_some() && s.is_some()));
+    let scan_only = frames.iter().copied().find(|&i| win.frame_files(i).is_some_and(|(p, s)| p.is_none() && s.is_some()));
+    assert!(both.is_some() || scan_only.is_some(), "the roll has a scanned frame");
+    if let Some(idx) = both {
+        check_side_pair(win, idx, &home);
+    }
+    if let Some(idx) = scan_only {
+        check_side_scan_only(win, idx);
+    }
+    win.set_selection(before.0.clone(), before.1);
+    win.sync_list_selection();
+    if let Some(focus) = before.1 {
+        win.load_selected_frame(focus);
+    }
+    if let Some(source) = before.1.and_then(|f| win.frame_source(f)) {
+        settle_on(win, Some(source.path));
+    }
+}
+
+/// Press the primary button on one of a row's pictures, as the person does, then wait for the canvas.
+fn click_side(win: &Window, idx: u32, left: bool) {
+    let imp = win.imp();
+    let row = imp.thumb_widgets.borrow().get(&idx).cloned().expect("the row has its pictures");
+    let slot = if left { &row.scanned_slot } else { &row.corrected_slot };
+    let click = slot
+        .observe_controllers()
+        .iter::<glib::Object>()
+        .filter_map(Result::ok)
+        .filter_map(|obj| obj.downcast::<gtk::GestureClick>().ok())
+        .find(|c| c.button() == gtk::gdk::BUTTON_PRIMARY)
+        .expect("the picture has a primary click");
+    click.emit_by_name::<()>("released", &[&1i32, &4.0f64, &4.0f64]);
+    settle_on(win, win.frame_source(idx).map(|s| s.path));
+}
+
+/// Until the canvas shows `path` (any file when `None`) and has finished rendering it.
+#[track_caller]
+fn settle_on(win: &Window, path: Option<std::path::PathBuf>) {
+    let imp = win.imp();
+    let start = Instant::now();
+    while !{
+        let shown = imp.displayed_file.borrow().clone();
+        let file_ok = match &path {
+            Some(p) => shown.as_deref() == Some(p.as_path()),
+            None => shown.is_some(),
+        };
+        file_ok && imp.proxy.borrow().is_some() && !imp.render_busy.get() && !imp.render_dirty.get()
+    } {
+        if start.elapsed() > Duration::from_secs(10) {
+            panic!(
+                "the canvas did not settle on {path:?}: shows {:?}, busy {}, dirty {}, selected {:?}, raw {:?}",
+                imp.displayed_file.borrow(),
+                imp.render_busy.get(),
+                imp.render_dirty.get(),
+                win.selected(),
+                imp.raw_view.borrow()
+            );
+        }
+        glib::MainContext::default().iteration(false);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The canvas's pixels as last shown (before orientation and straightening).
+fn canvas_pixels(win: &Window) -> (usize, usize, Vec<u8>) {
+    win.imp().last_rgb.borrow().clone()
+}
+
+/// The proxy at its own size, as the as-scanned side shows it, without tone.
+fn uncorrected(win: &Window) -> (usize, usize, Vec<u8>) {
+    let proxy = win.imp().proxy.borrow().clone().expect("a proxy is loaded");
+    let (w, h, rgba) = proxy.thumbnail_rgba(proxy.width.max(proxy.height) as u32);
+    (w as usize, h as usize, rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect())
+}
+
+/// The proxy rendered through the frame's parameters: the corrected look.
+fn corrected(win: &Window) -> (usize, usize, Vec<u8>) {
+    let imp = win.imp();
+    let proxy = imp.proxy.borrow().clone().expect("a proxy is loaded");
+    let params = imp.proc_params.borrow().clone().expect("parameters are set");
+    (proxy.width, proxy.height, nv_process::render(&proxy, &params))
+}
+
+/// Whether the (as-scanned, corrected) pictures of a row carry the outline.
+fn outlined(win: &Window, idx: u32) -> (bool, bool) {
+    let row = win.imp().thumb_widgets.borrow().get(&idx).cloned().expect("the row has its pictures");
+    (row.scanned_slot.has_css_class("shown-picture"), row.corrected_slot.has_css_class("shown-picture"))
+}
+
+fn other_frame(win: &Window, idx: u32) -> u32 {
+    win.all_frame_indices().into_iter().find(|&i| i != idx && win.frame_source(i).is_some()).expect("the roll has a second picture")
+}
+
+/// A frame with a preview and a scan: the two pictures are different files.
+fn check_side_pair(win: &Window, idx: u32, home: &std::path::Path) {
+    let imp = win.imp();
+    let (preview, scan) = win.frame_files(idx).expect("the frame exists");
+    let preview = preview.expect("a preview").path;
+    let scan = scan.expect("a scan").path;
+    let other = other_frame(win, idx);
+
+    // From an unselected frame.
+    win.select_frame(other);
+    settle_on(win, win.frame_source(other).map(|s| s.path));
+    assert!(!win.selected_indices().contains(&idx));
+    click_side(win, idx, true);
+    assert_eq!(win.selected_indices(), [idx], "the click selects the frame");
+    assert!(imp.raw_view.borrow().contains(&idx), "the as-scanned side is on the canvas");
+    assert_eq!(imp.displayed_file.borrow().as_deref(), Some(preview.as_path()), "left shows the preview file");
+    let left = canvas_pixels(win);
+    assert_eq!(left.2, uncorrected(win).2, "the left canvas picture is the uncorrected proxy");
+    assert_eq!(outlined(win, idx), (true, false), "the outline marks the left picture");
+    snapshot(win, "sides");
+
+    click_side(win, idx, false);
+    assert!(!imp.raw_view.borrow().contains(&idx), "the corrected side leaves the as-scanned view");
+    assert_eq!(imp.displayed_file.borrow().as_deref(), Some(scan.as_path()), "right shows the scan file");
+    assert_eq!(canvas_pixels(win).2, corrected(win).2, "the right canvas picture is the corrected look");
+    assert_ne!(canvas_pixels(win).2, left.2, "the two sides differ on the canvas");
+    assert_eq!(outlined(win, idx), (false, true), "the outline marks the right picture");
+
+    // Several selected: a click replaces the selection with the frame clicked.
+    win.set_selection(vec![other, idx], Some(other));
+    win.sync_list_selection();
+    win.load_selected_frame(other);
+    settle_on(win, win.frame_source(other).map(|s| s.path));
+    click_side(win, idx, true);
+    assert_eq!(win.selected_indices(), [idx]);
+    assert!(imp.raw_view.borrow().contains(&idx));
+
+    // A click on the side already shown keeps the zoom.
+    win.set_zoom(Some(2.0));
+    wait_for(|| imp.zoom.get() == Some(2.0));
+    let (zoom, centre) = (imp.zoom.get(), win.view_centre());
+    click_side(win, idx, true);
+    assert_eq!((imp.zoom.get(), win.view_centre()), (zoom, centre), "a repeated click resets nothing");
+    win.set_zoom(None);
+
+    // Rotation keeps the view: the picture is the same, rotated, and the outline stays.
+    let r0 = win.orientation_of(idx).rotation;
+    gio::prelude::ActionGroupExt::activate_action(win, "rotate-right", None);
+    wait_for(|| win.orientation_of(idx).rotation != r0);
+    assert!(imp.raw_view.borrow().contains(&idx), "rotation keeps the as-scanned view");
+    assert_eq!(canvas_pixels(win).2, left.2);
+    assert_eq!(outlined(win, idx), (true, false));
+    for _ in 0..3 {
+        gio::prelude::ActionGroupExt::activate_action(win, "rotate-right", None);
+    }
+    wait_for(|| win.orientation_of(idx).rotation == r0);
+
+    // Dragging a level shows its effect before the button is released.
+    win.begin_live_edit();
+    win.update_live(|p| p.tone.midtone = 1.5);
+    settle_on(win, Some(preview.clone()));
+    assert_eq!(canvas_pixels(win).2, corrected(win).2, "a drag shows at once");
+    win.update_live(|p| p.tone.midtone = 1.0);
+    win.end_live_edit();
+    click_side(win, idx, true);
+
+    // An exposure edit in the as-scanned view returns to the corrected look.
+    let mut edited = imp.proc_params.borrow().clone().expect("parameters are set");
+    edited.conversion.exposure += 0.5;
+    win.commit_params(edited);
+    settle_on(win, Some(preview.clone()));
+    assert!(!imp.raw_view.borrow().contains(&idx), "an edit leaves the as-scanned view");
+    assert_eq!(canvas_pixels(win).2, corrected(win).2, "the edit shows at once");
+    assert_ne!(canvas_pixels(win).2, left.2);
+    // The canvas still holds the preview file, now corrected: that is the toggle-view picture.
+    assert_eq!(outlined(win, idx), (false, false), "a corrected preview has no outline");
+    win.do_undo();
+    settle_on(win, Some(preview.clone()));
+    assert_eq!(canvas_pixels(win).2, corrected(win).2);
+
+    // Toggle-view outlines neither side; toggling back shows the scan on the right.
+    click_side(win, idx, false);
+    gio::prelude::ActionGroupExt::activate_action(win, "toggle-view", None);
+    settle_on(win, Some(preview.clone()));
+    assert_eq!(outlined(win, idx), (false, false), "toggle-view outlines neither side");
+    gio::prelude::ActionGroupExt::activate_action(win, "toggle-view", None);
+    settle_on(win, Some(scan.clone()));
+    assert_eq!(outlined(win, idx), (false, true));
+
+    // The keyboard does the same, for one selected frame only.
+    win.set_selection(vec![other, idx], Some(idx));
+    win.sync_list_selection();
+    let action = win.lookup_action("toggle-as-scanned").and_downcast::<gio::SimpleAction>().expect("the action exists");
+    assert!(!action.is_enabled(), "the action needs one frame");
+    win.select_frame(idx);
+    settle_on(win, Some(scan.clone()));
+    assert!(action.is_enabled());
+    gio::prelude::ActionGroupExt::activate_action(win, "toggle-as-scanned", None);
+    settle_on(win, Some(preview.clone()));
+    assert!(imp.raw_view.borrow().contains(&idx));
+    assert_eq!(canvas_pixels(win).2, left.2);
+    gio::prelude::ActionGroupExt::activate_action(win, "toggle-as-scanned", None);
+    settle_on(win, Some(scan.clone()));
+    assert!(!imp.raw_view.borrow().contains(&idx));
+
+    // Another roll and back: the as-scanned side comes back; the other roll has none of it.
+    click_side(win, idx, true);
+    win.save_view_now();
+    let id = win.frame_id(idx).expect("frame id");
+    let parent = home.parent().expect("a roll folder sits in a parent folder").to_owned();
+    assert!(win.create_named_roll(&parent, "Costats", false));
+    let other_root = imp.roll_root.borrow().clone().expect("the new roll is open");
+    assert!(imp.raw_view.borrow().is_empty(), "the new roll has no as-scanned frame");
+    assert!(imp.thumb_widgets.borrow().is_empty(), "the new roll has no rows, so no outline");
+    assert_eq!(session::load_roll(home).as_scanned, vec![id]);
+    assert!(session::load_roll(&other_root).as_scanned.is_empty());
+    win.open_roll_at(home);
+    settle_on(win, Some(preview.clone()));
+    assert!(imp.raw_view.borrow().contains(&idx), "the view comes back after another roll");
+    assert_eq!(canvas_pixels(win).2, left.2);
+    assert_eq!(outlined(win, idx), (true, false));
+    click_side(win, idx, false);
+}
+
+/// A frame with only a scan: both pictures come from one file.
+fn check_side_scan_only(win: &Window, idx: u32) {
+    let imp = win.imp();
+    let scan = win.frame_files(idx).and_then(|(_, s)| s).expect("a scan").path;
+    let other = other_frame(win, idx);
+    win.select_frame(other);
+    settle_on(win, win.frame_source(other).map(|s| s.path));
+    click_side(win, idx, true);
+    assert_eq!(imp.displayed_file.borrow().as_deref(), Some(scan.as_path()));
+    assert_eq!(canvas_pixels(win).2, uncorrected(win).2, "the scan's left picture is uncorrected");
+    assert_eq!(outlined(win, idx), (true, false));
+    let left = canvas_pixels(win);
+    click_side(win, idx, false);
+    assert_eq!(imp.displayed_file.borrow().as_deref(), Some(scan.as_path()));
+    assert_eq!(canvas_pixels(win).2, corrected(win).2, "the scan's right picture is corrected");
+    assert_ne!(canvas_pixels(win).2, left.2);
+    assert_eq!(outlined(win, idx), (false, true));
 }

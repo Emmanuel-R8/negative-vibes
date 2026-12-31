@@ -512,6 +512,7 @@ impl Window {
                 }
             }
         }
+        self.leave_as_scanned(&indices);
         self.reload_after_film_change();
         *self.imp().film_undo.borrow_mut() = FilmSlots { undo: Some(FilmStep { root: root.to_path_buf(), density: before, frames: states }), redo: None };
         self.schedule_autosave();
@@ -546,11 +547,12 @@ impl Window {
         let Some(step) = step else { return false };
 
         let indices: Vec<u32> = step.frames.iter().map(|s| s.index).collect();
-        let now = self.snapshot_of(indices);
+        let now = self.snapshot_of(indices.clone());
         let density_now = self.imp().roll.borrow().as_ref().and_then(|r| r.settings.process.film_density);
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
             roll.settings.process.film_density = step.density;
         }
+        self.leave_as_scanned(&indices);
         self.restore_states(step.frames);
         self.reload_after_film_change();
         self.schedule_autosave();

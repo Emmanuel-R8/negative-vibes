@@ -1928,6 +1928,15 @@ msgstr "Mostra l’inspector (Maj+F9)"
 msgid "Show Preview or Scan"
 msgstr "Alterna la vista prèvia i l’escaneig"
 
+msgid "Show As Scanned or Corrected"
+msgstr "Alterna tal com es va escanejar i corregida"
+
+msgid "Show as scanned"
+msgstr "Mostra tal com es va escanejar"
+
+msgid "Show corrected"
+msgstr "Mostra corregida"
+
 msgid "Show This Guide at Start"
 msgstr "Mostra aquest assistent a l’inici"
 

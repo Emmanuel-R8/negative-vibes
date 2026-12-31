@@ -167,6 +167,13 @@ impl Window {
             return;
         }
         let edited = if scope == Scope::Roll { self.all_frame_indices() } else { self.selected_indices() };
+        // An edit leaves the as-scanned view of the frames whose look it changes; brush marks
+        // belong to the one frame.
+        if diff.is_empty() {
+            self.leave_as_scanned(&[idx]);
+        } else {
+            self.leave_as_scanned(&edited);
+        }
         self.imp().dirty_thumbs.borrow_mut().extend(edited);
         self.remember_group();
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
@@ -265,6 +272,8 @@ impl Window {
     /// Set (or, with `None`, clear) the roll-wide conversion that analysis fixes.
     pub(super) fn set_roll_analysis(&self, fixed: Option<Settings>) {
         self.forget_film_steps();
+        let all = self.all_frame_indices();
+        self.leave_as_scanned(&all);
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
             match &fixed {
                 Some(s) => roll.settings.process.merge(s),

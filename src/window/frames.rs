@@ -46,6 +46,9 @@ pub struct FrameThumb {
 pub struct RowPictures {
     pub scanned: (gtk::Picture, gtk::Image),
     pub corrected: (gtk::Picture, gtk::Image),
+    /// The slots hold the pictures: a click on one shows it, and the outline is on it.
+    pub scanned_slot: gtk::Overlay,
+    pub corrected_slot: gtk::Overlay,
 }
 
 fn now_iso() -> String {
@@ -371,7 +374,111 @@ impl Window {
         // Copy the pictures out first: the render callback borrows the same map.
         let thumb = imp.thumbs.borrow().get(&frame.index).cloned();
         let pictures = fill_frame_row(row, frame, thumb.as_ref(), imp.scan_target.get() == Some(frame.index));
+        self.connect_side_click(&pictures.scanned_slot, frame.index, true);
+        self.connect_side_click(&pictures.corrected_slot, frame.index, false);
         imp.thumb_widgets.borrow_mut().insert(frame.index, pictures);
+        self.refresh_shown_outline();
+    }
+
+    /// A primary click on one of a row's pictures shows that picture. Ctrl and Shift are for the
+    /// selection, which the list handles: the event is not claimed, so the list still selects.
+    fn connect_side_click(&self, slot: &gtk::Overlay, idx: u32, as_scanned: bool) {
+        let click = gtk::GestureClick::builder().button(gdk::BUTTON_PRIMARY).build();
+        let weak = self.downgrade();
+        click.connect_released(move |gesture, _, _, _| {
+            if gesture.current_event_state().intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK) {
+                return;
+            }
+            if let Some(win) = weak.upgrade() {
+                win.show_side(idx, as_scanned);
+            }
+        });
+        slot.add_controller(click);
+    }
+
+    /// Show one of a frame's two pictures on the canvas. The as-scanned side is the left one
+    /// (the preview, else the scan) uncorrected; the other is the right one (the scan, else the
+    /// preview) with the frame's look. A click on the side already shown changes nothing.
+    pub(super) fn show_side(&self, idx: u32, as_scanned: bool) {
+        let Some((preview, scan)) = self.frame_files(idx) else { return };
+        if preview.is_none() && scan.is_none() {
+            return;
+        }
+        {
+            let mut raw = self.imp().raw_view.borrow_mut();
+            if as_scanned {
+                raw.insert(idx);
+            } else {
+                raw.remove(&idx);
+            }
+        }
+        {
+            // Only a frame with both files has a choice of file for the canvas.
+            let mut previews = self.imp().preview_view.borrow_mut();
+            if !as_scanned {
+                previews.remove(&idx);
+            } else if preview.is_some() && scan.is_some() {
+                previews.insert(idx);
+            }
+        }
+        // The selection refreshes the outline; the canvas re-renders with the new side.
+        self.select_frame(idx);
+    }
+
+    /// Any edit leaves the as-scanned view of the frames it changes: the canvas shows the
+    /// corrected look at once. The file on the canvas is kept, so a slider being dragged does not
+    /// reload anything.
+    pub(super) fn leave_as_scanned(&self, indices: &[u32]) {
+        let mut changed = false;
+        {
+            let mut raw = self.imp().raw_view.borrow_mut();
+            for i in indices {
+                changed |= raw.remove(i);
+            }
+        }
+        if changed {
+            self.refresh_shown_outline();
+        }
+    }
+
+    /// Which picture the canvas shows for a frame: `Some(true)` the left one, `Some(false)` the
+    /// right one, `None` when it shows neither (the corrected preview of a frame with a scan).
+    fn canvas_side(&self, idx: u32) -> Option<bool> {
+        let (preview, scan) = self.frame_files(idx)?;
+        if preview.is_none() && scan.is_none() {
+            return None;
+        }
+        if self.imp().raw_view.borrow().contains(&idx) {
+            return Some(true);
+        }
+        if preview.is_some() && scan.is_some() && self.imp().preview_view.borrow().contains(&idx) {
+            return None;
+        }
+        Some(false)
+    }
+
+    /// Put the outline on the picture the canvas shows: only the frame on the canvas has one.
+    /// Rows are not rebuilt; the slots are kept.
+    pub(super) fn refresh_shown_outline(&self) {
+        let focus = self.selected();
+        let shown = focus.and_then(|idx| self.canvas_side(idx).map(|left| (idx, left)));
+        let rows: Vec<(u32, super::frames::RowPictures)> = self.imp().thumb_widgets.borrow().iter().map(|(i, p)| (*i, p.clone())).collect();
+        for (idx, row) in rows {
+            let (left, right) = match shown {
+                Some((on, true)) if on == idx => (true, false),
+                Some((on, false)) if on == idx => (false, true),
+                _ => (false, false),
+            };
+            set_outline(&row.scanned_slot, left);
+            set_outline(&row.corrected_slot, right);
+        }
+    }
+
+    /// The keyboard's side switch: the other of the two pictures of the frame on the canvas.
+    fn toggle_as_scanned(&self) {
+        let Some(idx) = self.selected() else { return };
+        let raw = self.imp().raw_view.borrow().contains(&idx);
+        self.show_side(idx, !raw);
     }
 
     pub(super) fn refresh_frame_row(&self, idx: u32) {
@@ -410,7 +517,9 @@ impl Window {
 
     /// Frame actions are shared by the toolbar, keyboard and context menu.
     pub(super) fn setup_frames(&self) {
-        let actions: [(&str, fn(&Window)); 11] = [
+        install_outline_style();
+        let actions: [(&str, fn(&Window)); 12] = [
+            ("toggle-as-scanned", |w| w.toggle_as_scanned()),
             ("select-all-frames", |w| {
                 if let Some(list) = w.imp().frame_list.borrow().as_ref() {
                     list.select_all();
@@ -455,6 +564,8 @@ impl Window {
                 set.insert(idx);
             }
         }
+        // Toggle-view is about the corrected picture: it leaves the as-scanned view.
+        self.imp().raw_view.borrow_mut().remove(&idx);
         self.select_frame(idx);
     }
 
@@ -783,6 +894,7 @@ impl Window {
         for idx in targets {
             imp.thumbs.borrow_mut().remove(idx);
             imp.preview_view.borrow_mut().remove(idx);
+            imp.raw_view.borrow_mut().remove(idx);
             imp.histories.borrow_mut().remove(idx);
             if imp.history_key.get() == *idx {
                 imp.history.replace(Default::default());
@@ -1000,6 +1112,26 @@ pub(super) fn texture((w, h, px): Picture) -> Option<gdk::Texture> {
     Some(gdk::MemoryTexture::new(w as i32, h as i32, gdk::MemoryFormat::R8g8b8a8, &glib::Bytes::from_owned(px), (w * 4) as usize).upcast())
 }
 
+/// The outline of the picture on the canvas, in the accent colour. Installed once per run.
+fn install_outline_style() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Some(display) = gdk::Display::default() else { return };
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data(".shown-picture { outline: 2px solid @accent_color; outline-offset: -2px; border-radius: 6px; }");
+        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    });
+}
+
+/// The outline that marks the picture the canvas shows.
+fn set_outline(slot: &gtk::Overlay, on: bool) {
+    if on {
+        slot.add_css_class("shown-picture");
+    } else {
+        slot.remove_css_class("shown-picture");
+    }
+}
+
 /// A picture's paintable, and hide its placeholder while there is one.
 fn show_picture(pictures: &(gtk::Picture, gtk::Image), texture: Option<&gdk::Texture>) {
     pictures.0.set_paintable(texture);
@@ -1073,7 +1205,7 @@ fn scan_quality(frame: &Frame, scanning: bool) -> String {
 }
 
 /// One of a row's two pictures: the picture, and the placeholder shown until it loads.
-fn picture_slot(thumb: Option<&gdk::Texture>, tooltip: &str) -> (gtk::Overlay, (gtk::Picture, gtk::Image)) {
+fn picture_slot(thumb: Option<&gdk::Texture>, tooltip: &str, label: &str) -> (gtk::Overlay, (gtk::Picture, gtk::Image)) {
     // All rows keep the same height when a portrait is rotated: the slot's size is fixed.
     let placeholder = gtk::Image::from_icon_name("image-x-generic-symbolic");
     let slot = gtk::Overlay::builder().width_request(64).height_request(56).hexpand(true).child(&placeholder).tooltip_text(tooltip).build();
@@ -1081,13 +1213,13 @@ fn picture_slot(thumb: Option<&gdk::Texture>, tooltip: &str) -> (gtk::Overlay, (
     picture.set_paintable(thumb);
     slot.add_overlay(&picture);
     placeholder.set_opacity(if thumb.is_some() { 0.0 } else { 1.0 });
-    slot.update_property(&[gtk::accessible::Property::Label(tooltip)]);
+    slot.update_property(&[gtk::accessible::Property::Label(label)]);
     (slot, (picture, placeholder))
 }
 
 fn fill_frame_row(row: &gtk::ListBoxRow, frame: &Frame, thumb: Option<&FrameThumb>, scanning: bool) -> RowPictures {
-    let (scanned_slot, scanned) = picture_slot(thumb.and_then(|t| t.scanned.as_ref()), tr("As scanned"));
-    let (corrected_slot, corrected) = picture_slot(thumb.and_then(|t| t.corrected.as_ref()), tr("Corrected"));
+    let (scanned_slot, scanned) = picture_slot(thumb.and_then(|t| t.scanned.as_ref()), tr("Show as scanned"), tr("As scanned"));
+    let (corrected_slot, corrected) = picture_slot(thumb.and_then(|t| t.corrected.as_ref()), tr("Show corrected"), tr("Corrected"));
     let pictures = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).homogeneous(true).spacing(4).build();
     pictures.append(&scanned_slot);
     pictures.append(&corrected_slot);
@@ -1141,7 +1273,7 @@ fn fill_frame_row(row: &gtk::ListBoxRow, frame: &Frame, thumb: Option<&FrameThum
         row.add_css_class("dim-label");
         label.set_label(&tr_format!("{title} (rejected)", title = title));
     }
-    RowPictures { scanned, corrected }
+    RowPictures { scanned, corrected, scanned_slot, corrected_slot }
 }
 
 #[cfg(test)]

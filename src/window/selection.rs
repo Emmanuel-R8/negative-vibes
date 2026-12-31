@@ -63,13 +63,14 @@ impl Window {
             frame.set_label(if multi { tr("Selection") } else { tr("Film frame") });
             frame.set_tooltip_text(Some(if multi { tr("Edits apply to selected frames only") } else { tr("Edits apply to this frame only") }));
         }
-        for name in ["rename-frame", "toggle-view", "copy-look"] {
+        for name in ["rename-frame", "toggle-view", "toggle-as-scanned", "copy-look"] {
             if let Some(action) = self.lookup_action(name).and_downcast::<gio::SimpleAction>() {
                 action.set_enabled(count == 1);
             }
         }
         // A saved zoom is for its own frame only.
         self.drop_pending_view_unless(focus);
+        self.refresh_shown_outline();
         self.schedule_view_save();
     }
 
@@ -222,6 +223,7 @@ impl Window {
                 f.overrides.merge(&diff);
             }
         }
+        self.leave_as_scanned(&targets);
         if self.has_image() {
             self.load_params_for(self.selected());
         }
@@ -241,6 +243,8 @@ impl Window {
             None
         };
         self.forget_film_steps();
+        let all = self.all_frame_indices();
+        self.leave_as_scanned(&all);
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
             roll.settings.process.film_base = base;
             for frame in &mut roll.frames {
@@ -319,12 +323,16 @@ impl Window {
         for state in &mut states {
             state.settings.film_density = now.iter().find(|s| s.id == state.id).and_then(|s| s.settings.film_density);
         }
+        // A step that changes the look leaves the as-scanned view of its frames; rotation
+        // and rating alone keep it.
+        let looks: Vec<u32> = states.iter().filter(|s| now.iter().find(|n| n.id == s.id).is_none_or(|n| n.settings != s.settings)).map(|s| s.index).collect();
         if redo {
             history.undo.push(now)
         } else {
             history.redo.push(now)
         };
         drop(history);
+        self.leave_as_scanned(&looks);
         self.restore_states(states);
         self.load_params_for(self.selected());
         self.rebuild_frame_list();
