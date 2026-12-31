@@ -15,6 +15,14 @@
 //! base and is flat -- a spread of 0.025 where the picture's lines run 0.070
 //! to 0.099.
 //!
+//! **The holder is judged by its brightest pixels, from the edge in.** The
+//! walk starts at the outermost line and stops at the first one that is not
+//! border. A line is holder when *almost nothing* on it passes light: no more
+//! than a few pixels rise above [`OPAQUE`]. A median or a 90th percentile
+//! cannot say that. A night scene with a lit window, or a dark slide with one
+//! bright object, has lines where nine pixels in ten are black, and an average
+//! calls them mount; the brightest few pixels of the line say otherwise.
+//!
 //! **Flatness alone is not evidence.** A sky or a white wall is a big, even
 //! area of the scene, which on a negative is dense and featureless and looks
 //! very much like a mount. Testing for it cropped the sky off the tulip
@@ -26,12 +34,28 @@ use nv_image::{FrameBuf, read_sample};
 
 use crate::Proxy;
 
-/// A line passing less than this share of the film base is the holder.
-/// The measured margin is a factor of ten either side of it.
+/// A pixel passing less than this share of the film base is opaque, as the
+/// holder is. The measured margin is a factor of ten either side of it.
 const OPAQUE: f32 = 0.03;
 
-/// A line brighter than this share of the film base is bare film.
+/// A pixel brighter than this share of the film base is bare film.
 const CLEAR: f32 = 0.85;
+
+/// How many pixels of a holder line may rise above [`OPAQUE`]: a hot pixel, a
+/// speck of dust on the mount, a few pixels of light leaking round its edge.
+/// A share of the line, with [`STRAY_MIN`] as the floor so that a short line
+/// still tolerates a few. More than this and the line holds picture.
+const STRAY_HOLDER: f32 = 0.001;
+
+/// The fewest stray pixels ever tolerated on a line.
+const STRAY_MIN: u32 = 3;
+
+/// A run of picture-like lines narrower than this share of the axis, with
+/// border on both sides, is the soft edge of the mount (the dim gradient
+/// between the holder and the rebate, which is lit enough to pass for
+/// picture), not picture. Measured, it took eleven columns of 864 (1.3%) on the
+/// tulip scan at 600 dpi.
+const SLIVER: f32 = 0.03;
 
 /// A line whose spread is below this share of the median line's is flat.
 /// Only ever applied together with [`CLEAR`].
@@ -127,10 +151,16 @@ fn line_hists(f: &impl Field, (x0, x1): (usize, usize), (y0, y1): (usize, usize)
     hists
 }
 
-/// The longest run of `true`, or the whole axis when there is none.
-fn longest_run(pic: &[bool]) -> (usize, usize) {
+/// How many pixels of a line sit above `level`, in bins.
+fn count_above(line: &[u32], level: f32) -> u32 {
+    line.iter().enumerate().filter(|(b, _)| *b as f32 > level).map(|(_, n)| n).sum()
+}
+
+/// Marks as border every run of picture-like lines no longer than `max`
+/// that has border on both sides.
+fn without_slivers(pic: &mut [bool], max: usize) {
     let n = pic.len();
-    let (mut best, mut i) = (None::<(usize, usize)>, 0);
+    let mut i = 0;
     while i < n {
         if !pic[i] {
             i += 1;
@@ -140,40 +170,55 @@ fn longest_run(pic: &[bool]) -> (usize, usize) {
         while j < n && pic[j] {
             j += 1;
         }
-        if best.is_none_or(|(a, b)| j - i > b - a + 1) {
-            best = Some((i, j - 1));
+        if i > 0 && j < n && j - i <= max {
+            pic[i..j].fill(false);
         }
         i = j;
     }
-    best.unwrap_or((0, n.saturating_sub(1)))
 }
 
 /// Where the picture starts and ends along one axis, as offsets into it.
+///
+/// Walks in from each end past the holder and the rebate and stops at the
+/// first line that is neither. Lines further in are never looked at, so a dark
+/// stretch inside the picture cannot be mistaken for a border.
 fn span(hists: &[u32], n: usize, base: f32) -> (usize, usize) {
     let line = |i: usize| &hists[i * BINS..][..BINS];
     let mid: Vec<f32> = (0..n).map(|i| quantile(line(i), 0.50)).collect();
-    let top: Vec<f32> = (0..n).map(|i| quantile(line(i), 0.90)).collect();
-    let spread: Vec<f32> = (0..n).map(|i| top[i] - quantile(line(i), 0.10)).collect();
+    let spread: Vec<f32> = (0..n).map(|i| quantile(line(i), 0.90) - quantile(line(i), 0.10)).collect();
     let mut sorted = spread.clone();
     sorted.sort_by(f32::total_cmp);
     let reference = sorted[n / 2];
 
-    let holder = |i: usize| top[i] < OPAQUE * base;
+    // Opaque: all but a few of its pixels are dark. The brightest few pixels
+    // decide, not the median or a percentile: those call a dark band of the
+    // picture mount as soon as nine pixels in ten of it are black.
+    let holder = |i: usize| {
+        let len: u32 = line(i).iter().sum();
+        let stray = ((len as f32 * STRAY_HOLDER) as u32).max(STRAY_MIN);
+        count_above(line(i), OPAQUE * base) <= stray
+    };
+    // Bare film: clear, and flat, which a bright scene is not.
     let rebate = |i: usize| mid[i] > CLEAR * base && spread[i] < FLAT * reference;
-    let pic: Vec<bool> = (0..n).map(|i| !(holder(i) || rebate(i))).collect();
-    let (i, j) = longest_run(&pic);
+    let mut pic: Vec<bool> = (0..n).map(|i| !(holder(i) || rebate(i))).collect();
+    without_slivers(&mut pic, ((SLIVER * n as f32) as usize).max(1));
+
+    let (Some(i), Some(j)) = (pic.iter().position(|&p| p), pic.iter().rposition(|&p| p)) else {
+        // Nothing but border: there is no picture to find, so cut nothing.
+        return (0, n.saturating_sub(1));
+    };
 
     // In past the edge of the mount, as far as the picture. A walk that runs
     // to its limit found no step and is thrown away.
     let lim = ((PENUMBRA * n as f32) as usize).max(1);
     let (mut a, mut b) = (i, j);
-    while a < i + lim && spread[a] < FLAT * reference {
+    while a < i + lim && a < j && spread[a] < FLAT * reference {
         a += 1;
     }
-    while b > j - lim && spread[b] < FLAT * reference {
+    while b > j.saturating_sub(lim) && b > i && spread[b] < FLAT * reference {
         b -= 1;
     }
-    (if a >= i + lim { i } else { a }, if b <= j - lim { j } else { b })
+    (if a >= i + lim { i } else { a }, if b <= j.saturating_sub(lim) { j } else { b })
 }
 
 /// The picture in `f`, as pixels `[x0, y0, x1, y1]`, both ends inclusive.
@@ -294,6 +339,52 @@ mod tests {
         let [_, y0, _, y1] = picture_window(&b).expect("a window");
         assert!(y0 <= 2, "the sky was cropped away: the picture starts at {y0}, not 0");
         assert!(y1 >= H as u32 - 3, "the bottom was cropped: ends at {y1}");
+    }
+
+    /// The failure of judging a line by its median or its 90th percentile: a
+    /// dark band of the picture (a night scene, a slide's black shadow) with a
+    /// lit window in it has lines where nine pixels in ten are black, and an
+    /// average calls them mount. The window's pixels say it is picture.
+    #[test]
+    fn a_dark_band_with_a_few_bright_pixels_is_picture_and_is_kept() {
+        let dark = 40;
+        // One pixel in twelve is lit, 8% of the line; the rest is black.
+        let b = scan(|x, y| if y < dark { if x % 12 == 0 { 0.30 } else { 0.004 } } else { 0.10 + 0.30 * grain(x, y) });
+        let [_, y0, _, y1] = picture_window(&b).expect("a window");
+        assert!(y0 <= 2, "the dark band was cropped away: the picture starts at {y0}, not 0");
+        assert!(y1 >= H as u32 - 3, "the bottom was cropped: ends at {y1}");
+    }
+
+    /// A hot pixel or a speck of dust on the mount must not hold the holder in.
+    #[test]
+    fn a_stray_pixel_on_the_holder_does_not_keep_it() {
+        let holder = 20;
+        let b = scan(|x, y| {
+            if y < holder || y >= H - holder {
+                if x == 37 { 1.0 } else { 0.001 }
+            } else {
+                0.10 + 0.30 * grain(x, y)
+            }
+        });
+        let [_, y0, _, y1] = picture_window(&b).expect("a window");
+        assert!((y0 as i64 - holder as i64).abs() <= 2, "top edge at {y0}, holder ends at {holder}");
+        assert!((y1 as i64 - (H - holder - 1) as i64).abs() <= 2, "bottom edge at {y1}");
+    }
+
+    /// The mount's soft edge, a short gradient between the holder and the
+    /// rebate, is lit and not flat, so on its own it reads as picture. Walking
+    /// in from the edge must not stop there and keep the rebate behind it.
+    #[test]
+    fn the_soft_edge_of_the_mount_does_not_keep_the_rebate() {
+        let (edge, soft, holder) = (150, 194, 196);
+        let b = scan(|x, y| match x {
+            x if x < edge => 0.10 + 0.30 * grain(x, y),
+            x if x < soft => BASE,
+            x if x < holder => 0.12,
+            _ => 0.001,
+        });
+        let [_, _, x1, _] = picture_window(&b).expect("a window");
+        assert!(((x1 + 1) as i64 - edge as i64).abs() <= 2, "the picture ends at {x1}, the rebate starts at {edge}");
     }
 
     #[test]

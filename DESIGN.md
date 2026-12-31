@@ -846,8 +846,20 @@ Measured on a 3600 dpi scan of a colour negative: holder lines pass 0.2-0.5% of 
 base does, while the rebate sits at 97-98% of the base and is flat, a spread of 0.025 where the
 picture's lines run 0.070 to 0.099. So a line is *not* picture when it is nearly opaque
 (`OPAQUE`, 3% of the base) or when it is both clear and flat (`CLEAR` 85%, `FLAT` half the
-median line's spread). The picture is the longest run of the rest, and a short bounded walk in
-from each end clears the mount's soft edge, which took eleven rows to climb at 3600 dpi.
+median line's spread).
+
+**The holder is judged by its brightest pixels, not by an average.** A line is holder when no
+more than a few of its pixels rise above `OPAQUE` (`STRAY_HOLDER`, 0.1% of the line, at least
+three, so a hot pixel or a speck on the mount does not hold it in). A median or a 90th
+percentile cannot say that: a night scene with one lit window, or a dark slide with a bright
+object, has lines where nine pixels in ten are black, and an average calls them mount. The
+walk starts at the outermost line of each axis and stops at the first line that is not border,
+so a dark or bright stretch inside the picture is never examined. The soft edge of the mount,
+the dim gradient between the holder and the rebate that is lit enough to pass for picture, is a
+run of picture-like lines shorter than `SLIVER` (3% of the axis) with border on both sides, and
+is cut with them: it took eleven of 864 columns on the 600 dpi tulip scan. A short bounded
+walk in from the first picture line then clears what is left of the mount's edge, which took
+eleven rows to climb at 3600 dpi.
 
 **Flatness alone is not evidence, and assuming it was cost the tulip fixture its sky.** A sky or
 a white wall is a big even area of the scene, which on a negative is dense and featureless and
