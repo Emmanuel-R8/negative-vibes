@@ -226,7 +226,7 @@ impl Window {
                 .iter()
                 .filter_map(|f| {
                     let src = self.frame_source(f.index)?;
-                    Some((f.index, src.path, src.is_preview, src.crop, self.effective_params(f.index)))
+                    Some((f.index, src.path, src.is_preview, src.crop, super::film_curve_ui::for_render(self.effective_params(f.index), src.is_preview)))
                 })
                 .collect()
         };

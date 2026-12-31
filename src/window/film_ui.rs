@@ -80,6 +80,7 @@ impl Window {
                 status2.set_label(tr("Open the scan of the wedge first."));
                 return;
             };
+            let params = super::film_curve_ui::for_render(params, imp.preview_ready.get());
             if proxy.is_empty() {
                 status2.set_label(tr("Open the scan of the wedge first."));
                 return;

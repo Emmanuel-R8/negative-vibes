@@ -204,6 +204,10 @@ pub(crate) mod imp {
         /// The last film colour change, for one undo and one redo. Not tied to
         /// the selection.
         pub film_undo: RefCell<super::film_colour_ui::FilmSlots>,
+        /// The roll's points for Fit Colour Curve…, as saved with its view.
+        pub film_points: RefCell<Vec<crate::session::FilmPoint>>,
+        /// The Fit Colour Curve… window's state while it is open.
+        pub(super) film_curve_ui: RefCell<std::rc::Weak<super::film_curve_ui::Ui>>,
         pub selected_frame: RefCell<Option<u32>>,
 
         // ── Final scan ────────────────────────────────────────────────────
@@ -368,6 +372,7 @@ mod colour_ui;
 mod export;
 mod export_dialog;
 mod film_colour_ui;
+mod film_curve_ui;
 mod film_ui;
 mod frames;
 mod google_ui;
@@ -481,6 +486,7 @@ impl Window {
         film_menu.append(Some(tr("Create Film Profile…")), Some("win.film-create"));
         film_menu.append(Some(tr("Import Film Profile…")), Some("win.film-import"));
         film_menu.append(Some(tr("Measure Film Colour…")), Some("win.measure-film-colour"));
+        film_menu.append(Some(tr("Fit Colour Curve…")), Some("win.film-curve"));
         film_menu.append(Some(tr("Export Current Film Profile…")), Some("win.film-export"));
         film_menu.append(Some(tr("Delete Current Film Profile")), Some("win.film-delete"));
         main_menu.append_section(None, &film_menu);
@@ -784,6 +790,7 @@ impl Window {
         edit_menu.append(Some(tr("Copy Adjustments")), Some("win.copy-look"));
         edit_menu.append(Some(tr("Paste Adjustments")), Some("win.paste-look"));
         edit_menu.append(Some(tr("Measure Film Colour…")), Some("win.measure-film-colour"));
+        edit_menu.append(Some(tr("Fit Colour Curve…")), Some("win.film-curve"));
         edit_menu.append(Some(tr("Duplicate")), Some("win.duplicate-frame"));
         edit_menu.append(Some(tr("Select All")), Some("win.select-all-frames"));
         frame_menu.append_section(None, &edit_menu);
@@ -2032,7 +2039,7 @@ impl Window {
             self.show_toast(tr("Open or preview a frame first"));
             return;
         };
-        params.tone = nv_process::auto_tone(&proxy, &params);
+        params.tone = nv_process::auto_tone(&proxy, &film_curve_ui::for_render(params.clone(), self.imp().preview_ready.get()));
         self.commit_params(params);
     }
 
@@ -2094,6 +2101,7 @@ impl Window {
         // must not take it away.
         if let Some(old) = &old {
             params.conversion.film_density = old.conversion.film_density;
+            params.conversion.film_curve = old.conversion.film_curve;
         }
         self.sync_widgets(&params);
         *self.imp().proc_params.borrow_mut() = Some(params.clone());

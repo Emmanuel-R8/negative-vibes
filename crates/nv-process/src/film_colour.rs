@@ -91,6 +91,60 @@ pub fn measure_slide(proxy: &Proxy, region: Option<[f32; 4]>) -> Option<SlideCol
     Some(SlideColour { red: median(&mut red), blue: median(&mut blue), mask: kept.iter().map(|&(_, i, _)| [(i % w) as u32, (i / w) as u32]).collect() })
 }
 
+/// One in this many of a slide's pixels, the densest in green, is taken as its black.
+const BLACK_SHARE: usize = 100;
+/// A black must be at least this dense in green; a lighter patch is not one.
+const BLACK_MIN_GREEN: f32 = 2.3;
+
+/// The film's black from one slide: the median `[red, green, blue]` density
+/// of the densest 1% of the picture's usable pixels, the same interior and
+/// clipping as [`measure_slide`]. `None` when the black is too light.
+pub fn measure_black(proxy: &Proxy, region: Option<[f32; 4]>) -> Option<[f32; 3]> {
+    let (w, h) = (proxy.width, proxy.height);
+    if proxy.pixels.len() != w * h * 3 {
+        return None;
+    }
+    let (x0, x1, y0, y1) = conversion::interior(w, h, region.or(Some([0.0, 0.0, 1.0, 1.0])));
+
+    // (green density, [red, green, blue] densities) of every usable pixel.
+    let mut usable: Vec<(f32, [f32; 3])> = Vec::new();
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = y * w + x;
+            let px = [proxy.pixels[i * 3], proxy.pixels[i * 3 + 1], proxy.pixels[i * 3 + 2]];
+            if px.iter().all(|&v| v > USABLE_LOW && v < USABLE_HIGH) {
+                let d = px.map(|v| -v.log10());
+                usable.push((d[1], d));
+            }
+        }
+    }
+    if usable.len() < MIN_USABLE {
+        return None;
+    }
+
+    // Densest green first; the sort is stable, so equal values keep their order.
+    usable.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let keep = (usable.len() / BLACK_SHARE).max(KEEP_MIN);
+    let kept = &usable[..keep];
+    let black: [f32; 3] = std::array::from_fn(|c| {
+        let mut v: Vec<f32> = kept.iter().map(|(_, d)| d[c]).collect();
+        median(&mut v)
+    });
+    (black[1] >= BLACK_MIN_GREEN).then_some(black)
+}
+
+/// The film's black from several slides: the per-channel median. `None` for
+/// fewer than two, or when a density is not finite.
+pub fn combine_black(blacks: &[[f32; 3]]) -> Option<[f32; 3]> {
+    if blacks.len() < 2 || blacks.iter().any(|b| !b.iter().all(|v| v.is_finite())) {
+        return None;
+    }
+    Some(std::array::from_fn(|c| {
+        let mut v: Vec<f32> = blacks.iter().map(|b| b[c]).collect();
+        median(&mut v)
+    }))
+}
+
 /// The colour of a group of slides from one film: the median of their red and
 /// blue, green fixed at 1. `None` for fewer than [`MIN_SLIDES`], when a share
 /// is not finite, or when one is outside 0.4 to 1.6 (not a film's colour).
@@ -608,7 +662,10 @@ impl Sum {
 /// advised only when it predicts the held-out blue at under [`CURVE_GAIN`] of
 /// one share's error, over a span of green densities wide enough to tell them
 /// apart, and when it is valid everywhere it is fitted.
-pub fn fit_film(spots: &[Spot]) -> FilmFit {
+///
+/// `black` is the film's black when known. It does not change the fit or the
+/// errors: the returned curve only carries it when the curve stays valid with it.
+pub fn fit_film(spots: &[Spot], black: Option<[f32; 3]>) -> FilmFit {
     let kept = informative(spots);
     let slides: BTreeSet<usize> = kept.iter().map(|o| o.slide).collect();
     let greys: Vec<f64> = kept.iter().filter(|o| o.object == 0).map(|o| o.g).collect();
@@ -634,7 +691,8 @@ pub fn fit_film(spots: &[Spot]) -> FilmFit {
         let bi = solve(&train, Shape::BuiltIn, t);
         let ov = solve(&train, Shape::OneValue, t);
         let cv = solve(&train, Shape::Curve, t).filter(|m| m.film_curve().is_some());
-        curve_ok &= cv.is_some();
+        // The two errors are compared, so they must be over the same spots.
+        curve_ok &= cv.is_some() && ov.is_some();
         let (mut one_s, mut curve_s) = (Sum::default(), Sum::default());
         for o in kept.iter().filter(|o| o.slide == s) {
             if let Some([_, e]) = bi.as_ref().and_then(|m| held_out(m, o)) {
@@ -665,7 +723,17 @@ pub fn fit_film(spots: &[Spot]) -> FilmFit {
         Some(m) => (Advice::Curve, m),
         None => (Advice::OneValue, &one),
     };
-    FilmFit { density: [model.red_share() as f32, 1.0, model.blue_at_one() as f32], curve: curved.and_then(|m| m.film_curve()), error, slides: per_slide, advice }
+    let curve = curved.and_then(|m| m.film_curve()).map(|c| with_black(c, black));
+    FilmFit { density: [model.red_share() as f32, 1.0, model.blue_at_one() as f32], curve, error, slides: per_slide, advice }
+}
+
+/// The curve with the film's black, when it stays valid with it; otherwise
+/// the curve as fitted, with no black.
+fn with_black(c: FilmCurve, black: Option<[f32; 3]>) -> FilmCurve {
+    match black {
+        Some(k) if (FilmCurve { black: Some(k), ..c }).is_valid() => FilmCurve { black: Some(k), ..c },
+        _ => c,
+    }
 }
 
 /// The median; the mean of the two middle values when there are two.
@@ -853,7 +921,7 @@ mod tests {
 
     #[test]
     fn real_roll_gets_a_curve_and_the_numbers_say_so() {
-        let f = fit_film(&real_spots());
+        let f = fit_film(&real_spots(), None);
         let curve = f.curve.expect("a curve for the real roll");
         println!("real: advice {:?} error {:?} curve {:?} density {:?}", f.advice, f.error, curve, f.density);
         for s in &f.slides {
@@ -867,7 +935,7 @@ mod tests {
 
     #[test]
     fn constant_shares_with_small_noise_stay_one_value() {
-        let f = fit_film(&constant_spots(0.88, 0.70));
+        let f = fit_film(&constant_spots(0.88, 0.70), None);
         assert_eq!(f.advice, Advice::OneValue);
         assert!(f.curve.is_none());
         assert!((f.density[0] - 0.88).abs() < 0.01, "red {}", f.density[0]);
@@ -876,7 +944,7 @@ mod tests {
 
     #[test]
     fn a_known_curve_is_recovered() {
-        let f = fit_film(&curve_spots(0.6, 0.15));
+        let f = fit_film(&curve_spots(0.6, 0.15), None);
         let c = f.curve.expect("a curve");
         assert!((c.blue[0] - 0.6).abs() < 0.02, "a {}", c.blue[0]);
         assert!((c.blue[1] - 0.15).abs() < 0.02, "b {}", c.blue[1]);
@@ -885,9 +953,9 @@ mod tests {
     #[test]
     fn two_slides_or_no_grey_is_not_enough() {
         let two: Vec<Spot> = real_spots().into_iter().filter(|s| s.slide <= 2).collect();
-        assert_eq!(fit_film(&two).advice, Advice::NotEnough);
+        assert_eq!(fit_film(&two, None).advice, Advice::NotEnough);
         let no_grey: Vec<Spot> = real_spots().into_iter().filter(|s| s.object != 0).collect();
-        let f = fit_film(&no_grey);
+        let f = fit_film(&no_grey, None);
         assert_eq!(f.advice, Advice::NotEnough);
         assert!(f.curve.is_none());
         assert_eq!(f.density, BUILT_IN);
@@ -898,13 +966,13 @@ mod tests {
         let mut more = real_spots();
         more.push(spot(2, 9, [0.5, 0.6, 0.4]));
         more.push(spot(5, 8, [0.9, 1.1, 0.8]));
-        assert_eq!(fit_film(&more), fit_film(&real_spots()));
+        assert_eq!(fit_film(&more, None), fit_film(&real_spots(), None));
     }
 
     #[test]
     fn spots_at_one_density_give_no_curve() {
         let s: Vec<Spot> = (1..=4).map(|slide| spot(slide, 0, [0.88, 1.0, 0.7])).collect();
-        let f = fit_film(&s);
+        let f = fit_film(&s, None);
         assert!(f.curve.is_none());
         assert_ne!(f.advice, Advice::Curve);
     }
@@ -913,7 +981,7 @@ mod tests {
     fn a_falling_curve_is_never_returned() {
         // The blue share falls as the density rises: a < 0 slope at the top.
         let s: Vec<Spot> = [(1, 0.6), (2, 0.9), (3, 1.2), (4, 1.5), (5, 1.8)].iter().map(|&(slide, g)| spot(slide, 0, [0.885 * g, g, (0.9 - 0.25 * (g - 0.6)) * g])).collect();
-        let f = fit_film(&s);
+        let f = fit_film(&s, None);
         assert!(f.curve.is_none());
         assert_ne!(f.advice, Advice::Curve);
         assert!(f.curve.is_none_or(|c| c.is_valid()));
@@ -969,5 +1037,75 @@ mod tests {
         assert!(!with([2.42, 2.9, f32::NAN]).is_valid());
         // Red that would run flat keeps its one share.
         assert_eq!(with([1.6, 2.9, 2.24]).red_inverse(0.885, 2.0), 2.0 / 0.885);
+    }
+
+    /// A slide with a black patch of `black` densities in its middle, and a
+    /// holder of green density `holder` in the first columns, outside the
+    /// picture. The rest is a mid grey.
+    fn black_scene(black: [f32; 3], holder: f32) -> Proxy {
+        scene(120, 120, |x, y| {
+            if x < 8 {
+                return [10f32.powf(-holder); 3];
+            }
+            if (40..60).contains(&x) && (40..60).contains(&y) {
+                return [10f32.powf(-black[0]), 10f32.powf(-black[1]), 10f32.powf(-black[2])];
+            }
+            [0.5, 0.5, 0.5]
+        })
+    }
+
+    #[test]
+    fn black_is_the_median_of_the_densest_pixels() {
+        let b = measure_black(&black_scene([2.4, 2.5, 2.2], 3.0), None).expect("black");
+        for (got, want) in b.iter().zip([2.4, 2.5, 2.2]) {
+            assert!((got - want).abs() < 0.01, "black {b:?}");
+        }
+    }
+
+    #[test]
+    fn black_leaves_out_the_holder_outside_the_picture() {
+        // The holder is denser than the black, so it would win if it were counted.
+        let b = measure_black(&black_scene([2.4, 2.5, 2.2], 3.0), None).expect("black");
+        assert!((b[1] - 2.5).abs() < 0.01, "green {}", b[1]);
+    }
+
+    #[test]
+    fn black_needs_a_green_density_of_at_least_2_3() {
+        assert!(measure_black(&black_scene([2.4, 2.2, 2.2], 2.0), None).is_none());
+        assert!(measure_black(&black_scene([2.4, 2.4, 2.2], 2.0), None).is_some());
+    }
+
+    #[test]
+    fn a_light_slide_has_no_black() {
+        assert!(measure_black(&scene(120, 120, |_, _| [0.5, 0.5, 0.5]), None).is_none());
+    }
+
+    #[test]
+    fn combine_black_takes_the_median_of_two_or_more() {
+        assert!(combine_black(&[[2.4, 2.5, 2.2]]).is_none());
+        assert!(combine_black(&[[2.4, 2.5, 2.2], [2.6, 2.7, 2.4]]).is_some());
+        let c = combine_black(&[[2.4, 2.5, 2.2], [2.6, 2.7, 2.4], [2.5, 2.6, 2.3]]).expect("three");
+        for (got, want) in c.iter().zip([2.5, 2.6, 2.3]) {
+            assert!((got - want).abs() < 1e-5, "black {c:?}");
+        }
+    }
+
+    #[test]
+    fn fit_film_carries_a_black_that_keeps_the_curve_valid() {
+        let black = [2.42, 2.9, 2.24];
+        let with = fit_film(&real_spots(), Some(black));
+        let without = fit_film(&real_spots(), None);
+        assert_eq!(with.advice, Advice::Curve);
+        assert_eq!(with.curve.expect("a curve").black, Some(black));
+        assert_eq!(with.error, without.error, "the black is not part of the fit");
+        assert_eq!(with.density, without.density);
+    }
+
+    #[test]
+    fn fit_film_drops_a_black_that_makes_the_curve_invalid() {
+        let f = fit_film(&real_spots(), Some([2.42, 1.9, 2.24]));
+        let c = f.curve.expect("the curve is still fitted");
+        assert_eq!(c.black, None);
+        assert_eq!(f.advice, Advice::Curve);
     }
 }

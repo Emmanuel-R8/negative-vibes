@@ -2506,3 +2506,57 @@ msgstr "S’ha restaurat el color integrat de la pel·lícula per a aquest rodet
 
 msgid "The open roll changed, so the film colour was not applied"
 msgstr "El rodet obert ha canviat; no s’ha aplicat el color de la pel·lícula"
+
+msgid "Fit Colour Curve…"
+msgstr "Ajusta la corba de color…"
+
+msgid "Fit Colour Curve"
+msgstr "Ajusta la corba de color"
+
+msgid "Click pavement, concrete or an overcast sky. An object that is not grey also helps if it is in several slides."
+msgstr "Feu clic al paviment, al formigó o a un cel ennuvolat. Un objecte que no sigui gris també ajuda si és en diverses diapositives."
+
+msgid "Click something grey in at least three slides, light and dark."
+msgstr "Feu clic en alguna cosa grisa en almenys tres diapositives, de clares i de fosques."
+
+msgid "Error on slides left out of the fit"
+msgstr "Error a les diapositives que queden fora de l’ajust"
+
+msgid "Film colour curve fitted on {n} slides and applied to the roll"
+msgstr "Corba de color de la pel·lícula ajustada amb {n} diapositives i aplicada al rodet"
+
+msgid "{name}: one value {one}, curve {curve}"
+msgstr "{name}: un valor {one}, corba {curve}"
+
+msgid "{n} points"
+msgstr "{n} punts"
+
+msgid "One value fits as well as a curve. Points in darker and lighter slides may change that."
+msgstr "Un valor s’ajusta tan bé com una corba. Els punts de diapositives més fosques o més clares ho poden canviar."
+
+msgid "Remove All Points"
+msgstr "Suprimeix tots els punts"
+
+msgid "Same object {n}"
+msgstr "Mateix objecte {n}"
+
+msgid "Show Corrected With the Fit"
+msgstr "Mostra corregida amb l’ajust"
+
+msgid "The curve fits better."
+msgstr "La corba s’ajusta millor."
+
+msgid "The point is"
+msgstr "El punt és"
+
+msgid "the worst"
+msgstr "el pitjor"
+
+msgid "Too dark or too bright to measure"
+msgstr "Massa fosc o massa clar per mesurar"
+
+msgid "Use Built-In"
+msgstr "Usa la integrada"
+
+msgid "Built-in {builtin} · One value {one} · Curve {curve}"
+msgstr "Integrada {builtin} · Un valor {one} · Corba {curve}"

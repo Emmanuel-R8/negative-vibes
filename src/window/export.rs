@@ -111,6 +111,7 @@ impl Window {
             ("film-export", Window::export_film_profile),
             ("film-delete", Window::delete_film_profile),
             ("measure-film-colour", Window::open_measure_film_colour as fn(&Window)),
+            ("film-curve", Window::open_film_curve as fn(&Window)),
         ] {
             let action = gio::SimpleAction::new(name, None);
             let weak = self.downgrade();

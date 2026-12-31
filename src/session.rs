@@ -33,6 +33,21 @@ pub struct RollSession {
     pub page: String,
     pub curve_channel: u8,
     pub wheel_region: usize,
+    /// The points clicked for Fit Colour Curve…, kept until the person removes them.
+    pub film_points: Vec<FilmPoint>,
+}
+
+/// One point for the film colour fit: the frame it is on (by id), its kind
+/// (0 is a grey, 1 to 3 the same object seen in several slides), and its place
+/// as fractions of the raw scan, before orientation, so turning the frame does
+/// not move it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FilmPoint {
+    pub frame: String,
+    pub kind: u8,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// The window's state for the next launch.
@@ -132,10 +147,28 @@ mod tests {
             page: "tone".into(),
             curve_channel: 2,
             wheel_region: 3,
+            film_points: vec![FilmPoint { frame: "c".into(), kind: 2, x: 0.25, y: 0.5 }, FilmPoint { frame: "a".into(), kind: 0, x: 0.9, y: 0.1 }],
         };
         save_roll(&dir, &session).expect("save");
         assert_eq!(load_roll(&dir), session);
         assert!(!roll_path(&dir).with_file_name("session.json.tmp").exists());
+    }
+
+    #[test]
+    fn roll_session_without_film_points_reads_as_none() {
+        let dir = temp_dir("no-film-points");
+        std::fs::write(roll_path(&dir), r#"{"selected":["a"],"zoom":2.0}"#).expect("write");
+        let loaded = load_roll(&dir);
+        assert_eq!(loaded.zoom, Some(2.0));
+        assert!(loaded.film_points.is_empty());
+    }
+
+    #[test]
+    fn a_film_point_without_a_field_takes_the_default() {
+        let dir = temp_dir("partial-point");
+        std::fs::write(roll_path(&dir), r#"{"film_points":[{"frame":"a","x":0.5,"y":0.25}]}"#).expect("write");
+        let loaded = load_roll(&dir);
+        assert_eq!(loaded.film_points, vec![FilmPoint { frame: "a".into(), kind: 0, x: 0.5, y: 0.25 }]);
     }
 
     #[test]

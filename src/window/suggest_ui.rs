@@ -115,13 +115,14 @@ impl Window {
         let weak = self.downgrade();
         glib::MainContext::default().spawn_local(async move {
             glib::timeout_future(SETTLE).await;
-            let Some((proxy, params)) = weak.upgrade().filter(|w| w.imp().suggest_gen.get() == generation).and_then(|w| {
+            let Some((proxy, params, preview)) = weak.upgrade().filter(|w| w.imp().suggest_gen.get() == generation).and_then(|w| {
                 let (proxy, params) = (w.imp().proxy.borrow().clone()?, w.imp().proc_params.borrow().clone()?);
-                Some((proxy, params))
+                Some((proxy, params, w.imp().preview_ready.get()))
             }) else {
                 return;
             };
             let measured = params.clone();
+            let params = super::film_curve_ui::for_render(params, preview);
             let Ok(found) = gio::spawn_blocking(move || suggest(&proxy, &params)).await else { return };
             let Some(win) = weak.upgrade().filter(|w| w.imp().suggest_gen.get() == generation) else { return };
             if found.is_empty() {
@@ -155,7 +156,7 @@ impl Window {
             self.commit_params_in(now.clone(), imp.scope.get());
         }
         if found.levels {
-            now.tone = nv_process::auto_tone(&proxy, &now);
+            now.tone = nv_process::auto_tone(&proxy, &super::film_curve_ui::for_render(now.clone(), imp.preview_ready.get()));
             self.commit_params_in(now, Scope::Frame);
         }
     }

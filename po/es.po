@@ -2506,3 +2506,57 @@ msgstr "Color integrado de la película restaurado para este carrete"
 
 msgid "The open roll changed, so the film colour was not applied"
 msgstr "El carrete abierto ha cambiado; no se aplicó el color de la película"
+
+msgid "Fit Colour Curve…"
+msgstr "Ajustar curva de color…"
+
+msgid "Fit Colour Curve"
+msgstr "Ajustar curva de color"
+
+msgid "Click pavement, concrete or an overcast sky. An object that is not grey also helps if it is in several slides."
+msgstr "Haga clic en el pavimento, el hormigón o un cielo nublado. Un objeto que no sea gris también ayuda si aparece en varias diapositivas."
+
+msgid "Click something grey in at least three slides, light and dark."
+msgstr "Haga clic en algo gris en al menos tres diapositivas, claras y oscuras."
+
+msgid "Error on slides left out of the fit"
+msgstr "Error en las diapositivas que quedan fuera del ajuste"
+
+msgid "Film colour curve fitted on {n} slides and applied to the roll"
+msgstr "Curva de color de la película ajustada con {n} diapositivas y aplicada al rollo"
+
+msgid "{name}: one value {one}, curve {curve}"
+msgstr "{name}: un valor {one}, curva {curve}"
+
+msgid "{n} points"
+msgstr "{n} puntos"
+
+msgid "One value fits as well as a curve. Points in darker and lighter slides may change that."
+msgstr "Un valor se ajusta tan bien como una curva. Los puntos de diapositivas más oscuras o más claras pueden cambiarlo."
+
+msgid "Remove All Points"
+msgstr "Quitar todos los puntos"
+
+msgid "Same object {n}"
+msgstr "Mismo objeto {n}"
+
+msgid "Show Corrected With the Fit"
+msgstr "Mostrar corregida con el ajuste"
+
+msgid "The curve fits better."
+msgstr "La curva se ajusta mejor."
+
+msgid "The point is"
+msgstr "El punto es"
+
+msgid "the worst"
+msgstr "el peor"
+
+msgid "Too dark or too bright to measure"
+msgstr "Demasiado oscuro o demasiado claro para medir"
+
+msgid "Use Built-In"
+msgstr "Usar integrada"
+
+msgid "Built-in {builtin} · One value {one} · Curve {curve}"
+msgstr "Integrada {builtin} · Un valor {one} · Curva {curve}"

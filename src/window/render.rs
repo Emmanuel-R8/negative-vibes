@@ -33,6 +33,7 @@ impl Window {
         let (Some(proxy), Some(params)) = (imp.proxy.borrow().clone(), imp.proc_params.borrow().clone()) else {
             return;
         };
+        let params = super::film_curve_ui::for_render(params, imp.preview_ready.get());
         // Decided now: a side changed while this renders starts another render (render_dirty).
         let raw = match *imp.selected_frame.borrow() {
             Some(idx) => imp.raw_view.borrow().contains(&idx),

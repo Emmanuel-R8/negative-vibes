@@ -77,6 +77,7 @@ impl History {
         let roll_only = self.current().is_some_and(|cur| {
             let mut same = cur.clone();
             same.conversion.film_density = params.conversion.film_density;
+            same.conversion.film_curve = params.conversion.film_curve;
             same == *params
         });
         if roll_only {

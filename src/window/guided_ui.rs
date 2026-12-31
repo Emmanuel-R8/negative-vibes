@@ -490,7 +490,7 @@ impl Window {
         let small = reduced(&proxy, 240);
         let mut group: Option<gtk::ToggleButton> = None;
         for look in Look::ALL {
-            let mut params = self.effective_params(sel);
+            let mut params = super::film_curve_ui::for_render(self.effective_params(sel), imp.preview_ready.get());
             look.settings().apply_to(&mut params);
             if params.conversion.film_base.is_none() {
                 params.conversion.film_base = Some(nv_process::estimate_film_base_proxy(&proxy));

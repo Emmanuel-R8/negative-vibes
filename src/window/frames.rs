@@ -601,7 +601,8 @@ impl Window {
                 if left.is_none() && right.is_none() {
                     continue;
                 }
-                let params = win.effective_params(idx);
+                // The corrected picture is the scan, or the preview where there is no scan.
+                let params = super::film_curve_ui::for_render(win.effective_params(idx), right.as_ref().is_some_and(|s| s.is_preview));
                 drop(win);
                 let rendered = gio::spawn_blocking(move || render_pair(left, right, params)).await;
                 let Some(win) = weak.upgrade() else { return };

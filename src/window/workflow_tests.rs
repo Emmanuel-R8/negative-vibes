@@ -210,6 +210,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     check_infrared_guard(&win);
     check_suggestions(&win);
     check_measure(&win);
+    check_film_curve(&win);
     win.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -326,6 +327,30 @@ fn check_suggestions(win: &Window) {
     load();
     settle();
     assert!(!bar.0.reveals_child(), "asked again after being dismissed");
+
+    // On a preview the roll's curve is left out of the picture, never out of the settings.
+    let curve = Some(nv_process::film_colour::FilmCurve { blue: [0.6, 0.15], top: 1.8, black: None });
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.film_curve = curve;
+    win.load_params_for(Some(1));
+    imp.suggest_closed.borrow_mut().clear();
+    load();
+    imp.preview_ready.set(true);
+    win.schedule_suggestion();
+    wait_for(|| bar.0.reveals_child());
+    settle();
+    win.schedule_suggestion();
+    assert!(bar.0.reveals_child(), "a suggestion on a preview withdrew itself");
+    bar.1.emit_clicked();
+    assert_eq!(win.effective_params(1).conversion.film_curve, curve, "accepting a suggestion took the curve off");
+    assert_eq!(imp.roll.borrow().as_ref().unwrap().settings.process.film_curve, curve);
+    let shown = super::film_curve_ui::for_render(imp.proc_params.borrow().clone().unwrap(), true);
+    let expected = nv_process::auto_tone(imp.proxy.borrow().as_ref().unwrap(), &shown);
+    win.auto_levels();
+    assert_eq!(imp.proc_params.borrow().as_ref().unwrap().tone, expected, "Auto Levels measures the picture shown");
+    assert_eq!(win.effective_params(1).conversion.film_curve, curve);
+    imp.preview_ready.set(false);
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.film_curve = None;
+    win.load_params_for(Some(1));
 }
 
 /// A scanner and an imported four-channel file both offer IR. Film type
@@ -684,6 +709,222 @@ fn check_measure(win: &Window) {
     wait_for(|| !dialog.is_visible());
     assert_eq!(roll_density(), None);
     assert!(wrong.is_empty(), "{wrong:#?}");
+
+    std::fs::remove_dir_all(work).unwrap();
+}
+
+/// A slide of one film for Fit Colour Curve…: three neutral greys on a warm
+/// ground, centred at these pixels of a 160 by 160 slide. Their green densities
+/// are the middle column, and the shares follow the curve `0.6 g + 0.15 g²`
+/// for blue and `0.885 g` for red.
+const CURVE_GREYS: [(usize, usize, f32); 3] = [(36, 36, 0.5), (86, 36, 1.0), (36, 96, 1.5)];
+
+fn write_curve_slide(path: &std::path::Path) {
+    const SIDE: usize = 160;
+    let ground = [0.45f32, 0.30, 0.25];
+    let mut bytes = format!("P6\n{SIDE} {SIDE}\n65535\n").into_bytes();
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let grey = CURVE_GREYS.iter().find(|(cx, cy, _)| x.abs_diff(*cx) < 6 && y.abs_diff(*cy) < 6);
+            let px = match grey {
+                Some(&(_, _, g)) => [10f32.powf(-0.885 * g), 10f32.powf(-g), 10f32.powf(-(0.6 * g + 0.15 * g * g))],
+                None => ground,
+            };
+            for v in px {
+                bytes.extend_from_slice(&((v * 65535.0).round() as u16).to_be_bytes());
+            }
+        }
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// Fit Colour Curve…, through the window: the points are added by the click
+/// handler on each slide, a ring removes its point, the result and Apply, undo
+/// and redo, the points back after reopening, a preview without the curve and
+/// its scan with it, Measure Film Colour taking the curve off, and Remove All Points.
+fn check_film_curve(win: &Window) {
+    use nv_process::film_colour::Advice;
+    use nv_process::{ImageType, film_colour::FilmCurve};
+    let imp = win.imp();
+    let parent = imp.roll_root.borrow().clone().unwrap().parent().unwrap().to_path_buf();
+    let work = std::env::temp_dir().join(format!("nv-curve-{}", glib::uuid_string_random()));
+    std::fs::create_dir_all(&work).unwrap();
+    let files: Vec<std::path::PathBuf> = (0..5)
+        .map(|k| {
+            let path = work.join(format!("curve-{k}.pnm"));
+            write_curve_slide(&path);
+            path
+        })
+        .collect();
+    assert!(win.create_named_roll(&parent, "Corba", false));
+    let roll_root = imp.roll_root.borrow().clone().unwrap();
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.image_type = Some(ImageType::Kodachrome);
+    win.import_raw_files(files);
+    wait_for(|| !imp.busy.get() && win.has_image() && imp.thumbs.borrow().len() == 5);
+
+    let roll_curve = || imp.roll.borrow().as_ref().unwrap().settings.process.film_curve;
+    let roll_density = || imp.roll.borrow().as_ref().unwrap().settings.process.film_density;
+    assert_eq!(roll_curve(), None);
+    let label_shown = |dialog: &gtk::Window, text: &str| find::<gtk::Label>(dialog, &|l: &gtk::Label| l.label() == text).is_some_and(|l| l.is_visible());
+
+    let dialog = show_dialog(win, "film-curve");
+    let ui = super::film_curve_ui::open_state(win).expect("the window's state");
+    wait_for(|| ui.shown_id().is_some());
+    let list = find::<gtk::ListBox>(&dialog, &|_: &gtk::ListBox| true).expect("the slide list");
+    let select = |i: usize| {
+        if ui.current_slide() == Some(i) {
+            return;
+        }
+        let before = ui.shown_id();
+        list.select_row(list.row_at_index(i as i32).as_ref());
+        wait_for(|| ui.current_slide() == Some(i) && ui.shown_id().is_some_and(|id| Some(id) != before));
+    };
+    // A click on a raw-scan point, through the handler a primary click calls.
+    let click = |slide: usize, x: f64, y: f64| {
+        select(slide);
+        wait_for(|| ui.widget_of(x, y).is_some());
+        let (sx, sy) = ui.widget_of(x, y).unwrap();
+        super::film_curve_ui::press(&ui, sx, sy);
+    };
+    let centre = |cx: usize, cy: usize| ((cx as f64 + 0.5) / 160.0, (cy as f64 + 0.5) / 160.0);
+    for slide in 0..5 {
+        for (cx, cy, _) in CURVE_GREYS {
+            let (x, y) = centre(cx, cy);
+            click(slide, x, y);
+        }
+    }
+    assert_eq!(ui.points_count(), 15);
+    wait_for(|| ui.settled() && ui.fit_advice() == Some(Advice::Curve));
+    assert!(label_shown(&dialog, tr("The curve fits better.")), "the result text");
+    snapshot(&dialog, "film-curve");
+
+    // A click on a ring removes its point; a click on the same place adds it again.
+    select(4);
+    let (x, y) = centre(86, 36);
+    let (sx, sy) = ui.widget_of(x, y).unwrap();
+    super::film_curve_ui::press(&ui, sx, sy);
+    assert_eq!(ui.points_count(), 14, "the ring's point is removed");
+    wait_for(|| ui.settled());
+    super::film_curve_ui::press(&ui, sx, sy);
+    assert_eq!(ui.points_count(), 15, "a click off a ring adds its point again");
+    wait_for(|| ui.settled() && ui.fit_advice() == Some(Advice::Curve));
+
+    // Until the next slide's picture is there, a click has nothing to measure.
+    let before = ui.shown_id();
+    list.select_row(list.row_at_index(0).as_ref());
+    super::film_curve_ui::press(&ui, sx + 60.0, sy + 60.0);
+    assert_eq!(ui.points_count(), 15, "a click measured the slide shown before");
+    wait_for(|| ui.shown_id().is_some_and(|id| Some(id) != before));
+
+    // The middle picture with the fit, and back.
+    let toggle = find::<gtk::ToggleButton>(&dialog, &|t: &gtk::ToggleButton| t.label().as_deref() == Some(tr("Show Corrected With the Fit"))).unwrap();
+    let proxy = ui.shown_id();
+    toggle.set_active(true);
+    assert!(!ui.rendered());
+    wait_for(|| ui.rendered());
+    toggle.set_active(false);
+    wait_for(|| ui.rendered());
+    assert_eq!(ui.shown_id(), proxy, "the scan is not read again to compare");
+
+    let apply = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Apply"))).unwrap();
+    assert!(apply.is_sensitive());
+    apply.emit_clicked();
+    wait_for(|| !dialog.is_visible());
+    let curve: FilmCurve = roll_curve().expect("the curve is on the roll");
+    assert!((curve.blue[0] - 0.6).abs() < 0.03 && (curve.blue[1] - 0.15).abs() < 0.03, "{curve:?}");
+    let density = roll_density().expect("the shares are on the roll");
+    assert!((density[0] - 0.885).abs() < 0.02, "{density:?}");
+    for i in 1..=5 {
+        let roll = imp.roll.borrow();
+        let frame = roll.as_ref().unwrap().frame(i).unwrap();
+        assert!(frame.overrides.film_curve.is_none() && frame.overrides.film_density.is_none(), "frame {i} keeps its own");
+    }
+
+    // One undo takes the curve and the shares off; redo brings them back.
+    win.do_undo();
+    assert_eq!((roll_curve(), roll_density()), (None, None), "undo");
+    win.do_redo();
+    assert_eq!((roll_curve(), roll_density()), (Some(curve), Some(density)), "redo");
+
+    // The points are saved with the roll's view, and back when it is opened again.
+    win.flush_autosave();
+    win.save_view_now();
+    assert_eq!(session::load_roll(&roll_root).film_points.len(), 15, "saved with the view");
+    win.open_roll_at(&roll_root);
+    wait_for(|| win.has_image());
+    assert_eq!(imp.film_points.borrow().len(), 15, "the points are back");
+    assert_eq!(roll_curve(), Some(curve));
+    let dialog = show_dialog(win, "film-curve");
+    let ui = super::film_curve_ui::open_state(win).expect("the window's state");
+    wait_for(|| ui.fit_advice() == Some(Advice::Curve));
+    assert_eq!(ui.points_count(), 15, "the reopened window has the points");
+    dialog.close();
+    wait_for(|| !dialog.is_visible());
+
+    // A preview, made by a scan of the preview kind: it renders without the curve.
+    win.start_preview();
+    feed_image(win, 90);
+    win.handle_scan_event(ScanEvent::ScanDone);
+    wait_for(|| !imp.busy.get());
+    // The canvas is read after its render has finished: the picture loads, then renders.
+    let settle = || {
+        let start = Instant::now();
+        wait_for(|| start.elapsed() > Duration::from_millis(300));
+        wait_for(|| !imp.render_busy.get());
+    };
+    win.select_frame(6);
+    wait_for(|| win.has_image() && imp.preview_ready.get());
+    settle();
+    assert!(imp.proc_params.borrow().as_ref().unwrap().conversion.film_curve.is_some(), "the stored look keeps the curve");
+    let preview_on = canvas_pixels(win).2;
+    assert!(!preview_on.is_empty(), "the preview is on the canvas");
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.film_curve = None;
+    win.load_params_for(Some(6));
+    settle();
+    let preview_off = canvas_pixels(win).2;
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.film_curve = Some(curve);
+    win.load_params_for(Some(6));
+    settle();
+    assert_eq!(canvas_pixels(win).2, preview_off, "the preview renders without the curve");
+    assert_eq!(preview_on, preview_off);
+    // The scan of the first slide renders with it.
+    win.select_frame(1);
+    wait_for(|| win.has_image() && !imp.preview_ready.get());
+    settle();
+    let scan_on = canvas_pixels(win).2;
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.film_curve = None;
+    win.load_params_for(Some(1));
+    settle();
+    assert_ne!(canvas_pixels(win).2, scan_on, "the scan renders with the curve");
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.film_curve = Some(curve);
+    win.load_params_for(Some(1));
+    settle();
+
+    // Measure Film Colour takes the curve off, and one undo brings it back.
+    gio::prelude::ActionGroupExt::activate_action(win, "select-all-frames", None);
+    let dialog = show_dialog(win, "measure-film-colour");
+    let measure_apply = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Apply"))).unwrap();
+    wait_for(|| measure_apply.is_sensitive());
+    measure_apply.emit_clicked();
+    wait_for(|| !dialog.is_visible());
+    assert_eq!(roll_curve(), None, "Measure Film Colour takes the curve off");
+    assert!(roll_density().is_some());
+    win.do_undo();
+    assert_eq!(roll_curve(), Some(curve), "undo brings the curve back");
+
+    // Remove All Points leaves too few slides to fit.
+    let dialog = show_dialog(win, "film-curve");
+    let ui = super::film_curve_ui::open_state(win).expect("the window's state");
+    wait_for(|| ui.fit_advice().is_some());
+    let remove_all = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Remove All Points"))).unwrap();
+    remove_all.emit_clicked();
+    wait_for(|| ui.settled() && ui.points_count() == 0);
+    wait_for(|| ui.fit_advice() == Some(Advice::NotEnough));
+    assert!(label_shown(&dialog, tr("Click something grey in at least three slides, light and dark.")));
+    let apply = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Apply"))).unwrap();
+    assert!(!apply.is_sensitive());
+    dialog.close();
+    wait_for(|| !dialog.is_visible());
 
     std::fs::remove_dir_all(work).unwrap();
 }

@@ -639,6 +639,20 @@ Known limit: the shares are not really constant. The same dress and pavement in 
 one scene have a blue share of 0.75 and 0.72 where the slide is lighter and 0.80 and 0.75 where it
 is darker, so an underexposed slide stays yellow-green with any single value.
 
+**Fit Colour Curve** (`film_colour::fit_film`) is for such a roll. The person clicks greys, or one
+object in several slides, and blue density becomes `a·u + b·u²`, where `u` is the green density of a
+grey; red keeps one share. Every slide is left out of the fit in turn, and the curve is advised only
+when it predicts the slide left out better than one share does. On four slides of a 1969 roll the
+blue error is 0.185 with the built-in shares, 0.121 with one share and 0.023 with the curve.
+- *Dark end.* Carrying the curve on above the densest grey turned foliage and hair violet. The
+  densest film of eight slides has nearly one colour (`measure_black`: 2.39, 2.91, 2.23), so red and
+  blue run straight from the last grey to it.
+- *Previews.* They stop recording blue near density 1.8, where the full scans reach about 2.3. The
+  curve is measured on scans only and left out when a preview is rendered (`for_render`); the
+  settings keep it.
+- *Storage.* `Settings::film_curve` on the roll, in the same undo slot as the shares. The points are
+  in the roll's session file, as fractions of the raw scan.
+
 **Suggestions** (`nv-process::suggest`). A bar over the picture offers a correction and applies it
 only when asked; undo works as for any edit.
 - *Colour, slides only.* The score is the median of red density over green plus the median of blue

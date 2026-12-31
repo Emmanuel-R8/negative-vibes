@@ -66,6 +66,10 @@ impl Window {
             page,
             curve_channel: imp.curve_channel.get(),
             wheel_region: imp.wheel_region.get(),
+            film_points: {
+                let frame_ids: Vec<String> = imp.roll.borrow().as_ref().map(|r| r.frames.iter().map(|f| f.id.clone()).collect()).unwrap_or_default();
+                super::film_curve_ui::keep_points(imp.film_points.borrow().clone(), &frame_ids)
+            },
         }
     }
 
@@ -121,6 +125,9 @@ impl Window {
             }
         }
         let root = imp.roll_root.borrow().clone();
+        // The fit's points come back with the roll, and points of frames that are gone are dropped.
+        let frame_ids: Vec<String> = frames.iter().map(|(id, _)| id.clone()).collect();
+        imp.film_points.replace(super::film_curve_ui::keep_points(saved.film_points.clone(), &frame_ids));
         let closed: Vec<u32> = saved.suggest_closed.iter().filter_map(|id| index_of(id)).collect();
         imp.suggest_closed.borrow_mut().extend(closed.into_iter().map(|idx| (root.clone(), idx)));
         let preview: HashSet<u32> = saved.preview_view.iter().filter_map(|id| index_of(id)).collect();

@@ -91,6 +91,7 @@ impl Window {
         else {
             return;
         };
+        let params = super::film_curve_ui::for_render(params, imp.preview_ready.get());
         // The pointer is on the picture as shown; the scan may be turned.
         let (fx, fy) = imp.loupe_pointer.get().unwrap_or((0.5, 0.5));
         let (fx, fy) = self.unstraighten(fx, fy);
@@ -232,6 +233,7 @@ impl Window {
         else {
             return hide();
         };
+        let params = super::film_curve_ui::for_render(params, imp.preview_ready.get());
         // Only where each scan pixel is at least a screen pixel: below that the
         // ordinary preview already shows more than the eye can use.
         if self.angle().abs() >= 0.005 {

@@ -218,6 +218,7 @@ impl Window {
             diff.cast_fit = None;
             // The film's colour belongs to the roll, not to the look.
             diff.film_density = None;
+            diff.film_curve = None;
             diff.input = None;
             if let Some(f) = self.imp().roll.borrow_mut().as_mut().and_then(|r| r.frame_mut(idx)) {
                 f.overrides.merge(&diff);
@@ -322,6 +323,7 @@ impl Window {
         // The film's colour has its own undo, so it stays as it is.
         for state in &mut states {
             state.settings.film_density = now.iter().find(|s| s.id == state.id).and_then(|s| s.settings.film_density);
+            state.settings.film_curve = now.iter().find(|s| s.id == state.id).and_then(|s| s.settings.film_curve);
         }
         // A step that changes the look leaves the as-scanned view of its frames; rotation
         // and rating alone keep it.

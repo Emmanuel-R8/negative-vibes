@@ -13,7 +13,7 @@ use std::sync::Arc;
 use crate::i18n::tr;
 use adw::prelude::*;
 use adw::subclass::prelude::ObjectSubclassIsExt;
-use nv_process::film_colour::{self, BUILT_IN, GroupColour, MIN_SLIDES, SURE_SLIDES, SlideColour};
+use nv_process::film_colour::{self, BUILT_IN, FilmCurve, GroupColour, MIN_SLIDES, SURE_SLIDES, SlideColour};
 use nv_process::params::ImageType;
 use nv_process::{DEFAULT_PROXY_PIXELS, ProcessParams, Proxy};
 use nv_store::RawReader;
@@ -28,12 +28,13 @@ const MARK: [u8; 4] = [255, 0, 255, 255];
 /// Longest side of the pictures, in pixels.
 const SIDE: usize = 2 * THUMB_SIDE as usize;
 
-/// One film colour change, as the state to put back: the roll's density and
-/// the overrides and geometry of the frames it cleared.
+/// One film colour change, as the state to put back: the roll's shares and
+/// curve, and the overrides and geometry of the frames it cleared.
 #[derive(Clone)]
 pub struct FilmStep {
     root: PathBuf,
     density: Option<[f32; 3]>,
+    curve: Option<FilmCurve>,
     frames: Vec<State>,
 }
 
@@ -154,7 +155,8 @@ fn measure_source(src: Source, params: ProcessParams) -> Option<Measured> {
         })
         .collect();
 
-    let mut params = params;
+    // A curve measured on scans is not shown on a preview; see `for_render`.
+    let mut params = super::film_curve_ui::for_render(params, src.is_preview);
     params.dust.mode = nv_process::DustMode::Off;
     params.conversion.region = None;
     if params.conversion.film_base.is_none() {
@@ -337,7 +339,7 @@ fn build_rows(ui: &Rc<Ui>, cands: &[Candidate]) {
     *ui.rows.borrow_mut() = rows;
 }
 
-fn frame_name(roll: &nv_store::Roll, idx: u32) -> String {
+pub(super) fn frame_name(roll: &nv_store::Roll, idx: u32) -> String {
     roll.frame(idx).and_then(|f| f.label.clone()).unwrap_or_else(|| format!("{} {idx}", tr("Frame")))
 }
 
@@ -491,36 +493,48 @@ impl Window {
         });
     }
 
-    /// Store `density` (or, with `None`, the built-in shares) on the open roll
-    /// and clear the selected frames' own shares, so they follow the roll.
-    /// Refuses when the open roll is not `root`.
+    /// Measure Film Colour's Apply: the measured shares on the roll, and no
+    /// curve, since its one value replaces the fitted one. Undoable.
     pub(super) fn apply_film_colour(&self, root: &Path, density: Option<[f32; 3]>, slides: usize) -> bool {
-        if self.imp().roll_root.borrow().as_deref() != Some(root) {
-            self.show_toast(tr("The open roll changed, so the film colour was not applied"));
-            return false;
-        }
         let indices = self.selected_indices();
-        let before = self.imp().roll.borrow().as_ref().and_then(|r| r.settings.process.film_density);
-        let states = self.snapshot_of(indices.clone());
-        {
-            let mut roll = self.imp().roll.borrow_mut();
-            let Some(roll) = roll.as_mut() else { return false };
-            roll.settings.process.film_density = density;
-            for &i in &indices {
-                if let Some(f) = roll.frame_mut(i) {
-                    f.overrides.film_density = None;
-                }
-            }
-        }
-        self.leave_as_scanned(&indices);
-        self.reload_after_film_change();
-        *self.imp().film_undo.borrow_mut() = FilmSlots { undo: Some(FilmStep { root: root.to_path_buf(), density: before, frames: states }), redo: None };
-        self.schedule_autosave();
         let message = match density {
             Some(_) => tr_format!("Film colour measured on {n} slides and applied to the roll", n = slides),
             None => tr("Built-in film colour restored for this roll").to_owned(),
         };
-        self.show_toast(&message);
+        self.apply_film(root, density, None, &indices, &message)
+    }
+
+    /// The one place a film colour goes onto a roll: the roll's shares and
+    /// curve (`None` takes them off), and the frames' own shares and curves
+    /// cleared, so the frames follow the roll. Shared by Measure Film Colour
+    /// and Fit Colour Curve. The change is one undo step. Refuses when the
+    /// open roll is not `root`.
+    pub(super) fn apply_film(&self, root: &Path, density: Option<[f32; 3]>, curve: Option<FilmCurve>, indices: &[u32], message: &str) -> bool {
+        if self.imp().roll_root.borrow().as_deref() != Some(root) {
+            self.show_toast(tr("The open roll changed, so the film colour was not applied"));
+            return false;
+        }
+        let before = self.imp().roll.borrow().as_ref().map(|r| (r.settings.process.film_density, r.settings.process.film_curve));
+        let Some((before_density, before_curve)) = before else { return false };
+        let states = self.snapshot_of(indices.to_vec());
+        {
+            let mut roll = self.imp().roll.borrow_mut();
+            let Some(roll) = roll.as_mut() else { return false };
+            roll.settings.process.film_density = density;
+            roll.settings.process.film_curve = curve;
+            for &i in indices {
+                if let Some(f) = roll.frame_mut(i) {
+                    f.overrides.film_density = None;
+                    f.overrides.film_curve = None;
+                }
+            }
+        }
+        self.leave_as_scanned(indices);
+        self.reload_after_film_change();
+        *self.imp().film_undo.borrow_mut() =
+            FilmSlots { undo: Some(FilmStep { root: root.to_path_buf(), density: before_density, curve: before_curve, frames: states }), redo: None };
+        self.schedule_autosave();
+        self.show_toast(message);
         true
     }
 
@@ -548,16 +562,17 @@ impl Window {
 
         let indices: Vec<u32> = step.frames.iter().map(|s| s.index).collect();
         let now = self.snapshot_of(indices.clone());
-        let density_now = self.imp().roll.borrow().as_ref().and_then(|r| r.settings.process.film_density);
+        let (density_now, curve_now) = self.imp().roll.borrow().as_ref().map(|r| (r.settings.process.film_density, r.settings.process.film_curve)).unwrap_or((None, None));
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
             roll.settings.process.film_density = step.density;
+            roll.settings.process.film_curve = step.curve;
         }
         self.leave_as_scanned(&indices);
         self.restore_states(step.frames);
         self.reload_after_film_change();
         self.schedule_autosave();
 
-        let counterpart = FilmStep { root: step.root, density: density_now, frames: now };
+        let counterpart = FilmStep { root: step.root, density: density_now, curve: curve_now, frames: now };
         let mut slots = self.imp().film_undo.borrow_mut();
         if redo {
             slots.undo = Some(counterpart);

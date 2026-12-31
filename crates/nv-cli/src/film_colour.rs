@@ -15,6 +15,7 @@ pub struct FilmColourArgs {
 /// group. Prints the `--film-density` value to render with.
 pub fn run(args: FilmColourArgs) -> anyhow::Result<()> {
     let mut measured: Vec<(String, SlideColour)> = Vec::new();
+    let mut blacks: Vec<[f32; 3]> = Vec::new();
     for path in &args.files {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
         let buf = match RawReader::read(path) {
@@ -24,6 +25,11 @@ pub fn run(args: FilmColourArgs) -> anyhow::Result<()> {
                 continue;
             }
         };
+        // The film's black, off the whole scan as Fit Colour Curve… measures it.
+        if let Some(k) = film_colour::measure_black(&nv_process::Proxy::from_raw(&buf, nv_process::DEFAULT_PROXY_PIXELS), None) {
+            println!("{name}: black {:.2},{:.2},{:.2}", k[0], k[1], k[2]);
+            blacks.push(k);
+        }
         // As `render` does: the holder's mount is not part of the picture.
         let buf = match nv_process::aperture::picture_window(&buf) {
             Some([x0, y0, x1, y1]) if (x1 - x0 + 1, y1 - y0 + 1) != (buf.width, buf.effective_height()) => buf.crop(x0, y0, x1 - x0 + 1, y1 - y0 + 1),
@@ -39,6 +45,9 @@ pub fn run(args: FilmColourArgs) -> anyhow::Result<()> {
         }
     }
 
+    if let Some(k) = film_colour::combine_black(&blacks) {
+        println!("film black: {:.2},{:.2},{:.2}", k[0], k[1], k[2]);
+    }
     let slides: Vec<SlideColour> = measured.iter().map(|(_, s)| s.clone()).collect();
     match film_colour::combine(&slides) {
         None => println!("group: no result from {} measured slides (needs at least {}, and every share from 0.4 to 1.6)", slides.len(), film_colour::MIN_SLIDES),
