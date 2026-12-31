@@ -13,7 +13,7 @@ use super::{Window, imp};
 use crate::canvas_geom as geom;
 
 /// Longest side of a sidebar thumbnail, in pixels.
-const THUMB_SIDE: u32 = 96;
+pub(super) const THUMB_SIDE: u32 = 96;
 /// Auto-save delay after the last edit (DESIGN.md §6.4).
 const AUTOSAVE_SECS: u32 = 2;
 
@@ -101,7 +101,7 @@ impl Window {
     }
 
     /// The frame's preview (with its crop) and its final scan, each if the file is there.
-    fn frame_files(&self, idx: u32) -> Option<(Option<Source>, Option<Source>)> {
+    pub(super) fn frame_files(&self, idx: u32) -> Option<(Option<Source>, Option<Source>)> {
         let roll = self.imp().roll.borrow();
         let frame = roll.as_ref()?.frame(idx)?;
         let orient = nv_process::Orientation { rotation: frame.geometry.rotation % 4, flip_h: frame.geometry.flip_h, flip_v: frame.geometry.flip_v };
@@ -741,10 +741,11 @@ impl Window {
         dialog.present();
     }
 
-    fn delete_frames(&self, targets: &[u32]) {
+    pub(super) fn delete_frames(&self, targets: &[u32]) {
         let imp = self.imp();
         let Some(mut roll) = imp.roll.borrow().clone() else { return };
         let Some(root) = imp.roll_root.borrow().clone() else { return };
+        self.forget_film_steps();
         let pos = roll.frames.iter().position(|f| targets.contains(&f.index)).unwrap_or_default();
         let mut files = std::collections::HashSet::new();
         for &idx in targets {
@@ -940,7 +941,7 @@ impl Window {
 }
 
 /// Width, height and RGBA8 pixels.
-type Picture = (u32, u32, Vec<u8>);
+pub(super) type Picture = (u32, u32, Vec<u8>);
 
 /// Both sidebar pictures of a frame, in one job. When both come from one file (a frame
 /// with only a preview, or only a scan) the file is read once.
@@ -983,7 +984,7 @@ fn as_scanned_from_buf(buf: &nv_image::FrameBuf, crop: Option<[u32; 4]>) -> Pict
 }
 
 /// Apply the frame's orientation and straightening to a picture; empty pictures are dropped.
-fn finish(src: &Source, (w, h, px): Picture) -> Option<Picture> {
+pub(super) fn finish(src: &Source, (w, h, px): Picture) -> Option<Picture> {
     if w == 0 || h == 0 {
         return None;
     }
@@ -992,7 +993,7 @@ fn finish(src: &Source, (w, h, px): Picture) -> Option<Picture> {
     Some((w as u32, h as u32, px))
 }
 
-fn texture((w, h, px): Picture) -> Option<gdk::Texture> {
+pub(super) fn texture((w, h, px): Picture) -> Option<gdk::Texture> {
     if w == 0 || h == 0 {
         return None;
     }

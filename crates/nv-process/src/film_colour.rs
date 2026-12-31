@@ -6,6 +6,9 @@
 
 use crate::{Proxy, conversion};
 
+/// The shares used until a roll has its own.
+pub const BUILT_IN: [f32; 3] = conversion::KODACHROME_DENSITY;
+
 /// Fewest slides [`combine`] answers for.
 pub const MIN_SLIDES: usize = 3;
 /// Slides from which [`combine`] is sure. Measured on eight Kodachromes: with

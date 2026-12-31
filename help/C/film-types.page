@@ -18,6 +18,9 @@
     <p>A bar above the picture appears when a slide looks like uncorrected Kodachrome, when a slide set as Kodachrome does not look like one, or when the levels have not been set. Nothing changes until you press <gui>Apply</gui>. The colour correction goes to the whole roll or this frame, as chosen at the top of the inspector. The levels are set for this frame only. You can undo both.</p>
     <p>Close the bar to keep the picture as it is. It does not ask about that frame again.</p>
   </section>
+  <section id="measure-film-colour"><title>Measure the colour of a Kodachrome film</title>
+    <p>The correction for Kodachrome starts from built-in values, which may not fit your film. To measure it, select at least three slides from the same film, better five or more, and choose <gui>Measure Film Colour…</gui> from the menu. The brightest spots of each slide are marked, because they are usually white. Leave out a slide whose marked spots are not white, compare the pictures, and press <gui>Apply</gui>. The result goes to the whole roll. You can undo it, or press <gui>Use Built-in Values</gui> later. Slides with a scanner profile cannot be measured.</p>
+  </section>
   <section id="film-profile"><title>Film profiles</title>
     <p>A film profile describes a kind of film: the colour of its base, how its colour layers respond and how dense it can get. Choose the one that matches your film under <gui>Film Profile</gui>. The generic profiles work for any film of their type.</p>
     <p>You can make a profile for a film you use often, see <link xref="profiles"/>.</p>

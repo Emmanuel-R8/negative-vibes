@@ -9,6 +9,7 @@ src/window/chrome.rs
 src/window/colour_ui.rs
 src/window/export.rs
 src/window/export_dialog.rs
+src/window/film_colour_ui.rs
 src/window/film_ui.rs
 src/window/frames.rs
 src/window/google_ui.rs

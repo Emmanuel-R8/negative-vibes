@@ -626,6 +626,19 @@ only, 8.3 with the density correction. Limits: one batch of one film on one scan
 so blue skies come out slightly violet (Lab hue about 290°). A Kodachrome IT8 target would settle
 both. A scanner profile replaces this stage, so one made from another film leaves the cast in.
 
+**Measure Film Colour** (`nv-process::film_colour`) takes the shares from the roll's own slides. In
+each selected slide it ranks the pixels by their weakest channel and keeps the top 0.1 %, which are
+mostly white things, takes the median red and blue share, and then the median over the slides. On
+the eight slides above this gives 0.871 and 0.698. One slide alone ranged from 0.60 to 0.88 in
+blue, so fewer than three give no result and fewer than five are called uncertain. The window marks
+the pixels used, so a slide whose brightest things are not white can be left out. The result is
+`Settings::film_density` on the roll; its undo is separate from the frames' edit history, because
+it belongs to the film. Slides with a scanner profile are not measured.
+
+Known limit: the shares are not really constant. The same dress and pavement in two exposures of
+one scene have a blue share of 0.75 and 0.72 where the slide is lighter and 0.80 and 0.75 where it
+is darker, so an underexposed slide stays yellow-green with any single value.
+
 **Suggestions** (`nv-process::suggest`). A bar over the picture offers a correction and applies it
 only when asked; undo works as for any edit.
 - *Colour, slides only.* The score is the median of red density over green plus the median of blue

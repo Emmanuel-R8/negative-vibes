@@ -88,7 +88,7 @@ impl Window {
                 h = History::new(params.clone(), imp.scope.get());
             } else {
                 // The roll may have changed under this frame since it was last shown.
-                h.ensure_current(&params, Scope::Frame);
+                h.ensure_current_for_frame(&params);
             }
             *imp.history.borrow_mut() = h;
             imp.history_key.set(key);
@@ -264,6 +264,7 @@ impl Window {
 
     /// Set (or, with `None`, clear) the roll-wide conversion that analysis fixes.
     pub(super) fn set_roll_analysis(&self, fixed: Option<Settings>) {
+        self.forget_film_steps();
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
             match &fixed {
                 Some(s) => roll.settings.process.merge(s),

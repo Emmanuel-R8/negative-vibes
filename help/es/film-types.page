@@ -10,4 +10,5 @@
   <p>En <gui>Conversión</gui>, selecciona el perfil de la película si lo conoces. El perfil genérico sirve como punto de partida. La captura y la limpieza por infrarrojos requieren <gui>Negativo en color</gui>. Para los demás tipos, elige la limpieza por software.</p>
   <p>Los escaneos de Kodachrome salen demasiado azules. <gui>Eliminar dominante</gui> lo corrige. Pon <gui>Perfil del escáner</gui> en <gui>Ninguno</gui>, salvo que el perfil se haya hecho con una carta Kodachrome.</p>
   <p>Una barra sobre la imagen propone corregir el color o los niveles cuando parece necesario. Nada cambia hasta que pulsas <gui>Aplicar</gui>, y puedes deshacerlo. Si cierras la barra, no vuelve a preguntar por ese fotograma.</p>
+  <p>Para ajustar la corrección a tu película Kodachrome, selecciona al menos tres diapositivas de la misma película, mejor cinco o más, y elige <gui>Medir el color de la película…</gui>. Se marcan los puntos más claros, que suelen ser blancos. Excluye las diapositivas en las que no lo sean y pulsa <gui>Aplicar</gui>. El resultado vale para todo el carrete y se puede deshacer.</p>
 </page>

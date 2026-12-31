@@ -2437,3 +2437,63 @@ msgstr "No se encuentra el último carrete"
 
 msgid "This roll was made with a newer version. It may look different here."
 msgstr "Este carrete se hizo con una versión más reciente. Puede verse distinto aquí."
+
+msgid "Measure Film Colour…"
+msgstr "Medir el color de la película…"
+
+msgid "Measure Film Colour"
+msgstr "Medir el color de la película"
+
+msgid "Select at least three Kodachrome slides from the same film."
+msgstr "Seleccione al menos tres diapositivas Kodachrome de la misma película."
+
+msgid "A scanner profile is in use"
+msgstr "Hay un perfil de escáner en uso"
+
+msgid "No clear whites to measure"
+msgstr "No hay blancos claros que medir"
+
+msgid "The brightest spots in each picture are used, because they are usually white. Leave out a slide whose marked spots are not white."
+msgstr "Se usan los puntos más brillantes de cada imagen, porque suelen ser blancos. Excluya una diapositiva cuyos puntos marcados no sean blancos."
+
+msgid "Use this slide"
+msgstr "Usar esta diapositiva"
+
+msgid "Corrected now"
+msgstr "Corregida ahora"
+
+msgid "Corrected with the measured colour"
+msgstr "Corregida con el color medido"
+
+msgid "Differs from the others"
+msgstr "Difiere de las demás"
+
+msgid "Red {red}, blue {blue} (now {now_red} and {now_blue})"
+msgstr "Rojo {red}, azul {blue} (ahora {now_red} y {now_blue})"
+
+msgid "Red {red}, blue {blue}"
+msgstr "Rojo {red}, azul {blue}"
+
+msgid "At least three slides are needed."
+msgstr "Se necesitan al menos tres diapositivas."
+
+msgid "Uncertain: measured on {n} slides. Five or more give a steadier result."
+msgstr "Incierto: medido en {n} diapositivas. Con cinco o más el resultado es más estable."
+
+msgid "Use Built-in Values"
+msgstr "Usar valores integrados"
+
+msgid "Measuring…"
+msgstr "Midiendo…"
+
+msgid "Measuring frame {n} of {total}…"
+msgstr "Midiendo fotograma {n} de {total}…"
+
+msgid "Film colour measured on {n} slides and applied to the roll"
+msgstr "Color de la película medido en {n} diapositivas y aplicado al carrete"
+
+msgid "Built-in film colour restored for this roll"
+msgstr "Color integrado de la película restaurado para este carrete"
+
+msgid "The open roll changed, so the film colour was not applied"
+msgstr "El carrete abierto ha cambiado; no se aplicó el color de la película"

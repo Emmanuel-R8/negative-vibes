@@ -2437,3 +2437,63 @@ msgstr "No es pot trobar l’últim rodet"
 
 msgid "This roll was made with a newer version. It may look different here."
 msgstr "Aquest rodet es va fer amb una versió més recent. Aquí pot veure’s diferent."
+
+msgid "Measure Film Colour…"
+msgstr "Mesura el color de la pel·lícula…"
+
+msgid "Measure Film Colour"
+msgstr "Mesura el color de la pel·lícula"
+
+msgid "Select at least three Kodachrome slides from the same film."
+msgstr "Selecciona almenys tres diapositives Kodachrome de la mateixa pel·lícula."
+
+msgid "A scanner profile is in use"
+msgstr "Hi ha un perfil d’escàner en ús"
+
+msgid "No clear whites to measure"
+msgstr "No hi ha blancs clars per mesurar"
+
+msgid "The brightest spots in each picture are used, because they are usually white. Leave out a slide whose marked spots are not white."
+msgstr "S’usen els punts més brillants de cada imatge, perquè solen ser blancs. Deixa fora una diapositiva els punts marcats de la qual no siguin blancs."
+
+msgid "Use this slide"
+msgstr "Usa aquesta diapositiva"
+
+msgid "Corrected now"
+msgstr "Corregida ara"
+
+msgid "Corrected with the measured colour"
+msgstr "Corregida amb el color mesurat"
+
+msgid "Differs from the others"
+msgstr "Difereix de les altres"
+
+msgid "Red {red}, blue {blue} (now {now_red} and {now_blue})"
+msgstr "Vermell {red}, blau {blue} (ara {now_red} i {now_blue})"
+
+msgid "Red {red}, blue {blue}"
+msgstr "Vermell {red}, blau {blue}"
+
+msgid "At least three slides are needed."
+msgstr "Calen almenys tres diapositives."
+
+msgid "Uncertain: measured on {n} slides. Five or more give a steadier result."
+msgstr "Incert: mesurat en {n} diapositives. Amb cinc o més el resultat és més estable."
+
+msgid "Use Built-in Values"
+msgstr "Usa els valors integrats"
+
+msgid "Measuring…"
+msgstr "S’està mesurant…"
+
+msgid "Measuring frame {n} of {total}…"
+msgstr "S’està mesurant el fotograma {n} de {total}…"
+
+msgid "Film colour measured on {n} slides and applied to the roll"
+msgstr "S’ha mesurat el color de la pel·lícula en {n} diapositives i s’ha aplicat al rodet"
+
+msgid "Built-in film colour restored for this roll"
+msgstr "S’ha restaurat el color integrat de la pel·lícula per a aquest rodet"
+
+msgid "The open roll changed, so the film colour was not applied"
+msgstr "El rodet obert ha canviat; no s’ha aplicat el color de la pel·lícula"

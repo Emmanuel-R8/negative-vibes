@@ -8,13 +8,13 @@ use gtk::gdk;
 use nv_process::Settings;
 
 #[derive(Clone)]
-struct State {
-    index: u32,
-    id: String,
-    settings: Settings,
-    orientation: nv_process::Orientation,
-    angle: f32,
-    rating: Option<i8>,
+pub(super) struct State {
+    pub(super) index: u32,
+    pub(super) id: String,
+    pub(super) settings: Settings,
+    pub(super) orientation: nv_process::Orientation,
+    pub(super) angle: f32,
+    pub(super) rating: Option<i8>,
 }
 
 /// A grouped undo restores distinct initial settings for each frame. It never
@@ -215,6 +215,8 @@ impl Window {
             diff.film_base = None;
             diff.d_max = None;
             diff.cast_fit = None;
+            // The film's colour belongs to the roll, not to the look.
+            diff.film_density = None;
             diff.input = None;
             if let Some(f) = self.imp().roll.borrow_mut().as_mut().and_then(|r| r.frame_mut(idx)) {
                 f.overrides.merge(&diff);
@@ -238,6 +240,7 @@ impl Window {
         } else {
             None
         };
+        self.forget_film_steps();
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
             roll.settings.process.film_base = base;
             for frame in &mut roll.frames {
@@ -253,9 +256,14 @@ impl Window {
         self.show_toast(if lock { tr("Film base fixed for this roll") } else { tr("Automatic film base restored") });
     }
 
-    fn group_snapshot(&self) -> Vec<State> {
+    pub(super) fn group_snapshot(&self) -> Vec<State> {
+        self.snapshot_of(self.selected_indices())
+    }
+
+    /// The overrides and geometry of the given frames, as they are now.
+    pub(super) fn snapshot_of(&self, indices: Vec<u32>) -> Vec<State> {
         let roll = self.imp().roll.borrow();
-        self.selected_indices()
+        indices
             .into_iter()
             .filter_map(|index| {
                 let frame = roll.as_ref()?.frame(index)?;
@@ -272,6 +280,8 @@ impl Window {
     }
 
     pub(super) fn remember_group(&self) {
+        // Any edit that is recorded makes the film colour step out of date.
+        self.forget_film_steps();
         if self.imp().selected_frames.borrow().len() <= 1 {
             return;
         }
@@ -283,19 +293,8 @@ impl Window {
         }
     }
 
-    pub(super) fn group_undo(&self, redo: bool) -> bool {
-        if self.imp().selected_frames.borrow().len() <= 1 {
-            return false;
-        }
-        let mut history = self.imp().group_history.borrow_mut();
-        let Some(states) = (if redo { history.redo.pop() } else { history.undo.pop() }) else { return true };
-        let now = self.group_snapshot();
-        if redo {
-            history.undo.push(now)
-        } else {
-            history.redo.push(now)
-        };
-        drop(history);
+    /// Put back the states of frames that still have the same id.
+    pub(super) fn restore_states(&self, states: Vec<State>) {
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
             for state in states {
                 let Some(f) = roll.frame_mut(state.index).filter(|f| f.id == state.id) else { continue };
@@ -307,6 +306,26 @@ impl Window {
                 f.rating = state.rating;
             }
         }
+    }
+
+    pub(super) fn group_undo(&self, redo: bool) -> bool {
+        if self.imp().selected_frames.borrow().len() <= 1 {
+            return false;
+        }
+        let mut history = self.imp().group_history.borrow_mut();
+        let Some(mut states) = (if redo { history.redo.pop() } else { history.undo.pop() }) else { return true };
+        let now = self.group_snapshot();
+        // The film's colour has its own undo, so it stays as it is.
+        for state in &mut states {
+            state.settings.film_density = now.iter().find(|s| s.id == state.id).and_then(|s| s.settings.film_density);
+        }
+        if redo {
+            history.undo.push(now)
+        } else {
+            history.redo.push(now)
+        };
+        drop(history);
+        self.restore_states(states);
         self.load_params_for(self.selected());
         self.rebuild_frame_list();
         self.spawn_thumbnails(self.selected_indices());

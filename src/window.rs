@@ -199,6 +199,9 @@ pub(crate) mod imp {
         pub selection_label: RefCell<Option<gtk::Label>>,
         pub scope_buttons: RefCell<Option<(gtk::ToggleButton, gtk::ToggleButton)>>,
         pub group_history: RefCell<super::selection::GroupHistory>,
+        /// The last film colour change, for one undo and one redo. Not tied to
+        /// the selection.
+        pub film_undo: RefCell<super::film_colour_ui::FilmSlots>,
         pub selected_frame: RefCell<Option<u32>>,
 
         // ── Final scan ────────────────────────────────────────────────────
@@ -362,6 +365,7 @@ pub use chrome::{print_min_widths, print_wide_widgets};
 mod colour_ui;
 mod export;
 mod export_dialog;
+mod film_colour_ui;
 mod film_ui;
 mod frames;
 mod google_ui;
@@ -474,6 +478,7 @@ impl Window {
         let film_menu = gio::Menu::new();
         film_menu.append(Some(tr("Create Film Profile…")), Some("win.film-create"));
         film_menu.append(Some(tr("Import Film Profile…")), Some("win.film-import"));
+        film_menu.append(Some(tr("Measure Film Colour…")), Some("win.measure-film-colour"));
         film_menu.append(Some(tr("Export Current Film Profile…")), Some("win.film-export"));
         film_menu.append(Some(tr("Delete Current Film Profile")), Some("win.film-delete"));
         main_menu.append_section(None, &film_menu);
@@ -775,6 +780,7 @@ impl Window {
         edit_menu.append(Some(tr("Show Preview or Scan")), Some("win.toggle-view"));
         edit_menu.append(Some(tr("Copy Adjustments")), Some("win.copy-look"));
         edit_menu.append(Some(tr("Paste Adjustments")), Some("win.paste-look"));
+        edit_menu.append(Some(tr("Measure Film Colour…")), Some("win.measure-film-colour"));
         edit_menu.append(Some(tr("Duplicate")), Some("win.duplicate-frame"));
         edit_menu.append(Some(tr("Select All")), Some("win.select-all-frames"));
         frame_menu.append_section(None, &edit_menu);
@@ -2002,6 +2008,7 @@ impl Window {
 
     /// [`commit_params`](Self::commit_params) in a given scope.
     fn commit_params_in(&self, params: ProcessParams, scope: imp::Scope) {
+        self.forget_film_steps();
         let old = self.imp().proc_params.borrow().clone();
         self.sync_widgets(&params);
         self.imp().history.borrow_mut().push(params.clone(), scope);
@@ -2076,8 +2083,13 @@ impl Window {
     // ── Undo / redo ───────────────────────────────────────────────────────────
     /// Show `params` after an undo or redo, putting the roll or the frame
     /// back where the original edit went, whatever the scope is now.
-    fn apply_history_step(&self, params: ProcessParams, scope: history::Scope) {
+    fn apply_history_step(&self, mut params: ProcessParams, scope: history::Scope) {
         let old = self.imp().proc_params.borrow().clone();
+        // The film's colour has its own undo: a step from before it was measured
+        // must not take it away.
+        if let Some(old) = &old {
+            params.conversion.film_density = old.conversion.film_density;
+        }
         self.sync_widgets(&params);
         *self.imp().proc_params.borrow_mut() = Some(params.clone());
         if let Some(old) = old {
@@ -2089,21 +2101,37 @@ impl Window {
     }
 
     fn do_undo(&self) {
-        if self.group_undo(false) || !self.has_image() {
+        if self.film_step(false) {
+            return;
+        }
+        if self.group_undo(false) {
+            self.forget_film_redo();
+            return;
+        }
+        if !self.has_image() {
             return;
         }
         let step = self.imp().history.borrow_mut().undo();
         if let Some((params, scope)) = step {
+            self.forget_film_redo();
             self.apply_history_step(params, scope);
         }
     }
 
     fn do_redo(&self) {
-        if self.group_undo(true) || !self.has_image() {
+        if self.film_step(true) {
+            return;
+        }
+        if self.group_undo(true) {
+            self.forget_film_undo();
+            return;
+        }
+        if !self.has_image() {
             return;
         }
         let step = self.imp().history.borrow_mut().redo();
         if let Some((params, scope)) = step {
+            self.forget_film_undo();
             self.apply_history_step(params, scope);
         }
     }

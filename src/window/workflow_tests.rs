@@ -207,6 +207,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     super::batch::check_advance_buttons(&win);
     check_infrared_guard(&win);
     check_suggestions(&win);
+    check_measure(&win);
     win.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -411,6 +412,278 @@ fn check_infrared_guard(win: &Window) {
     assert_eq!(imp.scan_target.get(), Some(blank));
     assert!(!win.scan_with_ir() && !ir.is_sensitive());
     win.handle_scan_event(ScanEvent::Cancelled);
+}
+
+/// A synthetic Kodachrome slide: a dark ground and a white patch whose red and
+/// blue shares are the ones given, written as 16-bit PNM so they survive intact.
+fn write_slide(path: &std::path::Path, red: f32, blue: f32) {
+    const SIDE: usize = 160;
+    const WHITE: f32 = 0.93;
+    let ground = [0.45f32, 0.30, 0.25];
+    let mut bytes = format!("P6\n{SIDE} {SIDE}\n65535\n").into_bytes();
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let px = if (40..80).contains(&x) && (40..80).contains(&y) { [WHITE.powf(red), WHITE, WHITE.powf(blue)] } else { ground };
+            for v in px {
+                bytes.extend_from_slice(&((v * 65535.0).round() as u16).to_be_bytes());
+            }
+        }
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// Every widget under `root` that matches, in tree order.
+fn all_of<T: IsA<gtk::Widget>>(root: &impl IsA<gtk::Widget>, predicate: &impl Fn(&T) -> bool, out: &mut Vec<T>) {
+    let widget = root.upcast_ref::<gtk::Widget>();
+    if let Some(w) = widget.clone().downcast::<T>().ok().filter(predicate) {
+        out.push(w);
+    }
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        all_of(&c, predicate, out);
+        child = c.next_sibling();
+    }
+}
+
+/// `Red x, blue y` as the summary shows it, or the measured shares of a slide row.
+/// Text without shares gives NaN, which no tolerance accepts.
+fn shares_in(text: &str) -> (f32, f32) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let share = |i: usize| words.get(i).and_then(|w| w.trim_end_matches(',').parse::<f32>().ok()).unwrap_or(f32::NAN);
+    (share(1), share(3))
+}
+
+/// The pixels of a frame's corrected sidebar picture.
+fn corrected_bytes(win: &Window, idx: u32) -> Vec<u8> {
+    let picture = win.imp().thumb_widgets.borrow()[&idx].corrected.0.clone();
+    let texture = picture.paintable().and_downcast::<gtk::gdk::Texture>().expect("a corrected picture");
+    texture_bytes(&texture)
+}
+
+/// Measure Film Colour…: five measurable slides with known shares and one with a
+/// scanner profile. Checks the measurement, the dialog, Apply, undo and redo in
+/// both selection cases, paste, and that the value survives a reopen.
+fn check_measure(win: &Window) {
+    use nv_process::{ImageType, InputProfile};
+    let imp = win.imp();
+    let parent = imp.roll_root.borrow().clone().unwrap().parent().unwrap().to_path_buf();
+    let work = std::env::temp_dir().join(format!("nv-measure-{}", glib::uuid_string_random()));
+    std::fs::create_dir_all(&work).unwrap();
+    let shares = [(0.84f32, 0.70f32), (0.86, 0.71), (0.88, 0.72), (0.90, 0.73), (0.92, 0.74)];
+    let mut files: Vec<std::path::PathBuf> = shares
+        .iter()
+        .enumerate()
+        .map(|(k, &(red, blue))| {
+            let path = work.join(format!("slide-{k}.pnm"));
+            write_slide(&path, red, blue);
+            path
+        })
+        .collect();
+    let profiled = work.join("slide-profiled.pnm");
+    write_slide(&profiled, 0.88, 0.72);
+    files.push(profiled);
+
+    assert!(win.create_named_roll(&parent, "Diapositives", false));
+    let roll_root = imp.roll_root.borrow().clone().unwrap();
+    // Kodachrome before the import, so the pictures rendered then are the ones compared later.
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.image_type = Some(ImageType::Kodachrome);
+    win.import_raw_files(files);
+    wait_for(|| !imp.busy.get() && win.has_image() && imp.thumbs.borrow().len() == 6);
+    let mut profile = InputProfile::none();
+    profile.name = "Test scanner".into();
+    {
+        let mut roll = imp.roll.borrow_mut();
+        let roll = roll.as_mut().unwrap();
+        // Frame 2 has shares of its own: Apply clears them, and undo brings them back.
+        roll.frame_mut(2).unwrap().overrides.film_density = Some([0.9, 1.0, 0.7]);
+        roll.frame_mut(6).unwrap().overrides.input = Some(profile);
+    }
+    gio::prelude::ActionGroupExt::activate_action(win, "select-all-frames", None);
+    assert_eq!(win.selected_indices().len(), 6);
+    wait_for(|| win.has_image());
+    let before = corrected_bytes(win, 1);
+
+    let dialog = show_dialog(win, "measure-film-colour");
+    let apply = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Apply"))).unwrap();
+    let builtin = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Use Built-in Values"))).unwrap();
+    assert!(builtin.is_visible(), "a frame has its own shares");
+    wait_for(|| apply.is_sensitive());
+    let summary = || {
+        find::<gtk::Label>(&dialog, &|l: &gtk::Label| (l.label().starts_with("Red ") && l.label().contains("(now")) || l.label() == tr("At least three slides are needed."))
+            .unwrap_or_else(|| {
+                let mut all = Vec::new();
+                all_of(&dialog, &|_: &gtk::Label| true, &mut all);
+                panic!("no summary among {:?}", all.iter().map(|l| l.label().to_string()).collect::<Vec<_>>())
+            })
+            .label()
+            .to_string()
+    };
+    let uncertain = || find::<gtk::Label>(&dialog, &|l: &gtk::Label| l.label().starts_with("Uncertain")).is_some_and(|l| l.is_visible());
+    let checks = {
+        let mut v = Vec::new();
+        all_of(&dialog, &|c: &gtk::CheckButton| c.tooltip_text().as_deref() == Some(tr("Use this slide")), &mut v);
+        v
+    };
+    assert_eq!(checks.len(), 6);
+    assert_eq!(checks.iter().filter(|c| c.is_active()).count(), 5);
+    assert!(!checks[5].is_sensitive() && !checks[5].is_active(), "the scanner profile slide is listed, not measured");
+    assert!(find::<gtk::Label>(&dialog, &|l: &gtk::Label| l.label() == tr("A scanner profile is in use")).is_some_and(|l| l.is_visible()));
+    let own: Vec<(f32, f32)> = {
+        let mut v = Vec::new();
+        all_of(&dialog, &|l: &gtk::Label| l.label().starts_with("Red ") && !l.label().contains("(now"), &mut v);
+        v.iter().map(|l| shares_in(&l.label())).collect()
+    };
+    for (k, &(red, blue)) in shares.iter().enumerate() {
+        assert!((own[k].0 - red).abs() < 0.02 && (own[k].1 - blue).abs() < 0.02, "slide {k}: {:?}", own[k]);
+    }
+    let (red, blue) = shares_in(&summary());
+    assert!((red - 0.88).abs() < 0.02 && (blue - 0.72).abs() < 0.02, "group {red} {blue}");
+    assert!(!uncertain(), "five slides are sure");
+    snapshot(&dialog, "measure");
+
+    // Unchecking changes the group; fewer than five checked is uncertain.
+    // Tolerances are half a step (0.005): the steps are 0.01 apart.
+    checks[4].set_active(false);
+    wait_for(|| (shares_in(&summary()).0 - 0.87).abs() < 0.005);
+    assert!(uncertain() && apply.is_sensitive());
+    checks[3].set_active(false);
+    wait_for(|| (shares_in(&summary()).0 - 0.86).abs() < 0.005);
+    assert!(apply.is_sensitive());
+    // Two checked slides are not enough.
+    checks[2].set_active(false);
+    wait_for(|| !apply.is_sensitive());
+    assert_eq!(summary(), tr("At least three slides are needed."));
+    for c in &checks[2..5] {
+        c.set_active(true);
+    }
+    wait_for(|| (shares_in(&summary()).0 - 0.88).abs() < 0.005);
+    assert!(apply.is_sensitive() && !uncertain());
+
+    // Apply stores the shares on the roll and clears the selected frames' own.
+    apply.emit_clicked();
+    wait_for(|| !dialog.is_visible());
+    let stored = {
+        let roll = imp.roll.borrow();
+        let roll = roll.as_ref().unwrap();
+        for i in 1..=6 {
+            assert_eq!(roll.frame(i).unwrap().overrides.film_density, None, "frame {i} keeps its own shares");
+        }
+        roll.settings.process.film_density.expect("stored on the roll")
+    };
+    assert!((stored[0] - 0.88).abs() < 0.02 && (stored[2] - 0.72).abs() < 0.02 && stored[1] == 1.0, "{stored:?}");
+    let toast = || imp.notification.borrow().as_ref().unwrap().title().unwrap();
+    assert_eq!(toast().as_str(), tr_format!("Film colour measured on {n} slides and applied to the roll", n = 5));
+    wait_for(|| corrected_bytes(win, 1) != before);
+    let applied = corrected_bytes(win, 1);
+
+    let roll_density = || imp.roll.borrow().as_ref().unwrap().settings.process.film_density;
+    let frame_density = |i: u32| imp.roll.borrow().as_ref().unwrap().frame(i).unwrap().overrides.film_density;
+
+    // Several frames still selected: one undo restores the roll and the frames.
+    win.do_undo();
+    assert_eq!(roll_density(), None);
+    assert_eq!(frame_density(2), Some([0.9, 1.0, 0.7]));
+    wait_for(|| corrected_bytes(win, 1) == before);
+    win.do_redo();
+    assert_eq!(roll_density(), Some(stored));
+    assert_eq!(frame_density(2), None);
+    wait_for(|| corrected_bytes(win, 1) == applied);
+
+    // One frame selected since: undo and redo still work.
+    win.select_frame(3);
+    wait_for(|| win.has_image());
+    win.do_undo();
+    assert_eq!(roll_density(), None);
+    assert_eq!(frame_density(2), Some([0.9, 1.0, 0.7]));
+    win.do_redo();
+    assert_eq!(roll_density(), Some(stored));
+    assert_eq!(frame_density(2), None);
+
+    // Paste does not carry the film's shares from one frame to another.
+    imp.roll.borrow_mut().as_mut().unwrap().frame_mut(4).unwrap().overrides.film_density = Some([0.5, 1.0, 0.5]);
+    win.select_frame(4);
+    wait_for(|| win.has_image());
+    gio::prelude::ActionGroupExt::activate_action(win, "copy-look", None);
+    win.select_frame(5);
+    wait_for(|| win.has_image());
+    gio::prelude::ActionGroupExt::activate_action(win, "paste-look", None);
+    assert_eq!(frame_density(5), None);
+    assert_eq!(win.effective_params(5).conversion.film_density, Some(stored));
+
+    // The value survives closing and reopening the roll.
+    win.flush_autosave();
+    win.open_roll_at(&roll_root);
+    wait_for(|| win.has_image());
+    assert_eq!(roll_density(), Some(stored));
+
+    imp.roll.borrow_mut().as_mut().unwrap().frame_mut(4).unwrap().overrides.film_density = None;
+    // Undoing edits made before Apply leaves the film's colour alone, for one
+    // frame in either scope and for several.
+    let mut wrong: Vec<String> = Vec::new();
+    let exposure = |v: f32, scope| {
+        let mut p = imp.proc_params.borrow().clone().unwrap();
+        p.conversion.exposure = v;
+        win.commit_params_in(p, scope);
+    };
+    let film = [0.8, 1.0, 0.6];
+    for (label, scope, several) in [("frame", imp::Scope::Frame, false), ("roll", imp::Scope::Roll, false), ("group", imp::Scope::Frame, true)] {
+        win.apply_film_colour(&roll_root, Some(stored), 5);
+        win.select_frame(3);
+        wait_for(|| win.has_image());
+        if several {
+            imp.roll.borrow_mut().as_mut().unwrap().frame_mut(2).unwrap().overrides.film_density = Some([0.9, 1.0, 0.7]);
+            gio::prelude::ActionGroupExt::activate_action(win, "select-all-frames", None);
+        }
+        exposure(0.3, scope);
+        win.apply_film_colour(&roll_root, Some(film), 5);
+        exposure(0.6, scope);
+        win.do_undo();
+        win.do_undo();
+        let own: Vec<u32> = (1..=6).filter(|i| frame_density(*i).is_some()).collect();
+        if roll_density() != Some(film) || !own.is_empty() {
+            wrong.push(format!("{label}: undo changed the film colour: roll {:?}, frames {own:?}", roll_density()));
+            for i in own {
+                imp.roll.borrow_mut().as_mut().unwrap().frame_mut(i).unwrap().overrides.film_density = None;
+            }
+        }
+        let shown = imp.proc_params.borrow().as_ref().unwrap().conversion.film_density;
+        if shown != Some(film) {
+            wrong.push(format!("{label}: the picture shows {shown:?}"));
+        }
+        if win.effective_params(3).conversion.exposure != 0.0 {
+            wrong.push(format!("{label}: the exposure was not undone"));
+        }
+    }
+
+    // Deleting a frame, or leaving the roll, ends the film colour's undo.
+    win.select_frame(3);
+    wait_for(|| win.has_image());
+    win.apply_film_colour(&roll_root, Some(stored), 5);
+    win.delete_frames(&[6]);
+    win.do_undo();
+    if roll_density() != Some(stored) {
+        wrong.push("undo after deleting a frame took the film colour back".into());
+    }
+    win.apply_film_colour(&roll_root, Some(film), 5);
+    assert!(win.create_named_roll(&parent, "Autre", false));
+    win.open_roll_at(&roll_root);
+    wait_for(|| win.has_image());
+    win.do_undo();
+    if roll_density() != Some(film) {
+        wrong.push("undo after leaving the roll took the film colour back".into());
+    }
+
+    // The built-in values come back by the button.
+    gio::prelude::ActionGroupExt::activate_action(win, "select-all-frames", None);
+    let dialog = show_dialog(win, "measure-film-colour");
+    let builtin = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Use Built-in Values"))).unwrap();
+    assert!(builtin.is_visible());
+    builtin.emit_clicked();
+    wait_for(|| !dialog.is_visible());
+    assert_eq!(roll_density(), None);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    std::fs::remove_dir_all(work).unwrap();
 }
 
 #[path = "../../tests/support/immich.rs"]

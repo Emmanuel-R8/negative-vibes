@@ -70,6 +70,22 @@ impl History {
         }
     }
 
+    /// Make `params` current for a frame being shown. A change of only the
+    /// roll's film colour is the roll's, not the frame's: it updates the
+    /// current step in place and is not recorded as a frame edit.
+    pub fn ensure_current_for_frame(&mut self, params: &ProcessParams) {
+        let roll_only = self.current().is_some_and(|cur| {
+            let mut same = cur.clone();
+            same.conversion.film_density = params.conversion.film_density;
+            same == *params
+        });
+        if roll_only {
+            self.steps[self.at].params = params.clone();
+        } else {
+            self.ensure_current(params, Scope::Frame);
+        }
+    }
+
     /// Step back. Returns the parameters to show and the scope of the edit
     /// that was undone.
     pub fn undo(&mut self) -> Option<(ProcessParams, Scope)> {
@@ -133,6 +149,21 @@ mod tests {
         assert!(h.undo().is_none(), "pushed a duplicate");
         h.ensure_current(&p(3.0), Scope::Roll);
         assert_eq!(h.undo().map(|(x, _)| x.conversion.exposure), Some(0.0));
+    }
+
+    #[test]
+    fn a_roll_film_colour_change_is_not_a_frame_edit() {
+        let mut h = History::new(p(0.0), Scope::Roll);
+        let mut changed = p(0.0);
+        changed.conversion.film_density = Some([0.85, 1.0, 0.72]);
+        h.ensure_current_for_frame(&changed);
+        assert_eq!(h.current(), Some(&changed));
+        assert!(h.undo().is_none(), "the film colour change was recorded as a step");
+        // Any other change is still recorded, as a frame edit.
+        let mut other = changed.clone();
+        other.conversion.exposure = 1.0;
+        h.ensure_current_for_frame(&other);
+        assert_eq!(h.undo().map(|(x, s)| (x.conversion.exposure, s)), Some((0.0, Scope::Frame)));
     }
 
     #[test]

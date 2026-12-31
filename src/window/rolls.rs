@@ -174,6 +174,7 @@ impl Window {
 
     fn switch_roll(&self, mut roll: Roll, root: PathBuf, automatic: bool) {
         let imp = self.imp();
+        self.forget_film_steps();
         if !automatic {
             self.end_batch();
             self.close_guide();
