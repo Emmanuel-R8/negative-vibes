@@ -573,6 +573,24 @@ mod tests {
         assert_eq!(render_full(&raw, &frozen, 2), render(&Proxy::from_raw(&raw, usize::MAX), &frozen));
     }
 
+    /// A film curve is part of the conversion that freeze keeps, so curved
+    /// Kodachrome tiles into the whole picture too, and differs from no curve.
+    #[test]
+    fn kodachrome_with_a_film_curve_tiles_without_seams_too() {
+        let raw = scan(1100, 600);
+        let mut params = default_params_for(&builtin_profiles()[2]);
+        params.image_type = ImageType::Kodachrome;
+        params.conversion.cast_removal = 1.0;
+        params.conversion.film_curve = Some(crate::film_colour::FilmCurve { blue: [0.6, 0.15], top: 1.8, black: None });
+        let frozen = freeze(&Proxy::from_raw(&raw, usize::MAX), &params);
+        assert_eq!(frozen.conversion.film_curve, params.conversion.film_curve);
+        let whole = render(&Proxy::from_raw(&raw, usize::MAX), &frozen);
+        assert_eq!(render_full(&raw, &frozen, 2), whole);
+        params.conversion.film_curve = None;
+        let plain = render(&Proxy::from_raw(&raw, usize::MAX), &freeze(&Proxy::from_raw(&raw, usize::MAX), &params));
+        assert_ne!(whole, plain, "the curve changed nothing");
+    }
+
     #[test]
     fn without_freezing_the_tiles_would_not_agree() {
         // The reason freeze exists: each tile would measure its own range.

@@ -87,6 +87,12 @@ mod tests {
     }
 
     #[test]
+    fn render_takes_a_film_curve() {
+        let Cmd::Render(args) = Cli::try_parse_from(["nv-cli", "render", "frame.pnm", "--film-curve", "0.56,0.136,1.8"]).unwrap().command else { unreachable!() };
+        assert_eq!(args.film_curve.as_deref(), Some("0.56,0.136,1.8"));
+    }
+
+    #[test]
     fn film_colour_takes_several_files() {
         let Cmd::FilmColour(args) = Cli::try_parse_from(["nv-cli", "film-colour", "a.pnm", "b.pnm", "c.pnm"]).unwrap().command else { unreachable!() };
         assert_eq!(args.files.len(), 3);

@@ -24,6 +24,9 @@ pub struct Settings {
     pub cast_fit: Option<[[f32; 2]; 3]>,
     /// Kodachrome's red and blue shares, measured from a roll's slides.
     pub film_density: Option<[f32; 3]>,
+    /// Kodachrome's blue curve, fitted from a roll's slides. [`FilmCurve::none`]
+    /// means "no curve", so taking one off is recorded.
+    pub film_curve: Option<crate::film_colour::FilmCurve>,
     pub exposure: Option<f32>,
     pub cast_removal: Option<f32>,
     pub black_point: Option<f32>,
@@ -71,6 +74,7 @@ macro_rules! each_field {
             d_max,
             cast_fit,
             film_density,
+            film_curve,
             exposure,
             cast_removal,
             black_point,
@@ -140,6 +144,10 @@ impl Settings {
         }
         if let Some(v) = self.film_density {
             p.conversion.film_density = Some(v);
+        }
+        if let Some(v) = self.film_curve {
+            // The stored "none" is how taking the curve off is recorded.
+            p.conversion.film_curve = (v != crate::film_colour::FilmCurve::none()).then_some(v);
         }
         if let Some(v) = self.exposure {
             p.conversion.exposure = v;
@@ -263,6 +271,8 @@ impl Settings {
             // frame that had set its own could not be taken back otherwise. The
             // two render the same.
             film_density: (old.conversion.film_density != new.conversion.film_density).then(|| new.conversion.film_density.unwrap_or(crate::conversion::KODACHROME_DENSITY)),
+            // No curve is recorded as the sentinel, for the same reason as the shares.
+            film_curve: (old.conversion.film_curve != new.conversion.film_curve).then(|| new.conversion.film_curve.unwrap_or(crate::film_colour::FilmCurve::none())),
             exposure: chf(old.conversion.exposure, new.conversion.exposure),
             cast_removal: chf(old.conversion.cast_removal, new.conversion.cast_removal),
             black_point: chf(old.tone.black_point, new.tone.black_point),
@@ -424,6 +434,62 @@ mod tests {
         let mut p = old.clone();
         d.apply_to(&mut p);
         assert_eq!(p.conversion.film_density.unwrap_or(crate::conversion::KODACHROME_DENSITY), crate::conversion::KODACHROME_DENSITY);
+    }
+
+    /// A film curve is recorded, saved and applied like the shares.
+    #[test]
+    fn film_curve_round_trips_through_json_diff_and_apply() {
+        let curve = crate::film_colour::FilmCurve { blue: [0.6, 0.15], top: 1.8, black: None };
+        let old = base();
+        let mut new = old.clone();
+        new.conversion.film_curve = Some(curve);
+        let d = Settings::diff(&old, &new);
+        assert_eq!(d.film_curve, Some(curve));
+        let saved: Settings = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+        assert_eq!(saved, d);
+        let mut back = old.clone();
+        saved.apply_to(&mut back);
+        assert_eq!(back.conversion.film_curve, Some(curve));
+    }
+
+    /// Going from a curve back to none is an edit: it is recorded as the
+    /// sentinel, which apply turns into no curve.
+    #[test]
+    fn going_back_to_no_curve_is_recorded_and_applied() {
+        let curve = crate::film_colour::FilmCurve { blue: [0.6, 0.15], top: 1.8, black: None };
+        let mut old = base();
+        old.conversion.film_curve = Some(curve);
+        let d = Settings::diff(&old, &base());
+        assert!(!d.is_empty(), "the edit was lost");
+        assert_eq!(d.film_curve, Some(crate::film_colour::FilmCurve::none()));
+        let mut p = old.clone();
+        d.apply_to(&mut p);
+        assert_eq!(p.conversion.film_curve, None);
+    }
+
+    /// A frame's curve wins over the roll's, and a frame's "none" wins over a roll's curve.
+    #[test]
+    fn a_frames_film_curve_wins_over_the_roll_including_none() {
+        let roll_curve = crate::film_colour::FilmCurve { blue: [0.6, 0.15], top: 1.8, black: None };
+        let frame_curve = crate::film_colour::FilmCurve { blue: [0.7, 0.05], top: 1.5, black: None };
+        let roll = Settings { film_curve: Some(roll_curve), ..Default::default() };
+        let mut p = base();
+        roll.apply_to(&mut p);
+        Settings { film_curve: Some(frame_curve), ..Default::default() }.apply_to(&mut p);
+        assert_eq!(p.conversion.film_curve, Some(frame_curve));
+        Settings { film_curve: Some(crate::film_colour::FilmCurve::none()), ..Default::default() }.apply_to(&mut p);
+        assert_eq!(p.conversion.film_curve, None);
+    }
+
+    /// Settings and conversions written before curves have no field: they read as not set.
+    #[test]
+    fn json_without_the_curve_reads_as_not_set() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.film_curve, None);
+        let mut v = serde_json::to_value(&base().conversion).unwrap();
+        v.as_object_mut().unwrap().remove("film_curve");
+        let c: crate::params::ConversionParams = serde_json::from_value(v).unwrap();
+        assert_eq!(c.film_curve, None);
     }
 
     #[test]

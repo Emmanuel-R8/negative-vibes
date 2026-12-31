@@ -118,6 +118,7 @@ pub fn run(args: ScanArgs) -> anyhow::Result<()> {
             dust_defect: "dark".into(),
             film_base: None,
             film_density: None,
+            film_curve: None,
             exposure: 0.0,
             vibrance: None,
             // Auto levels, as the window applies them, and nothing overriding

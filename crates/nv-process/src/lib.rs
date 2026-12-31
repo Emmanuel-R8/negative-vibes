@@ -425,6 +425,7 @@ pub fn default_params_for(profile: &FilmProfile) -> ProcessParams {
             region: None,
             positive_range: None,
             film_density: None,
+            film_curve: None,
         },
         tone: ToneParams::default(),
         deconv: deconv::DeconvParams::default(),
@@ -623,5 +624,32 @@ mod film_density_cache_tests {
         assert_ne!(before.rgb, after.rgb);
         render_cached(&proxy, &p, &cache);
         assert_eq!(cache.conversions(), 2);
+    }
+
+    /// A changed film curve is a different conversion, and so is taking it off.
+    #[test]
+    fn a_changed_film_curve_is_converted_again() {
+        let (w, h) = (64, 8);
+        let mut px = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let g = 0.1 + 0.8 * x as f32 / (w - 1) as f32;
+                px.extend_from_slice(&[g.powf(0.888), g, g.powf(0.687)]);
+            }
+        }
+        let proxy = Proxy::new(w, h, 1, px);
+        let mut p = default_params_for(&nv_film::builtin_profiles()[0]);
+        p.image_type = ImageType::Kodachrome;
+        let cache = RenderCache::default();
+
+        let before = render_cached(&proxy, &p, &cache);
+        p.conversion.film_curve = Some(crate::film_colour::FilmCurve { blue: [0.6, 0.15], top: 1.0, black: None });
+        let curved = render_cached(&proxy, &p, &cache);
+        assert_eq!(cache.conversions(), 2, "a changed film curve came from the cache");
+        assert_ne!(before.rgb, curved.rgb);
+        p.conversion.film_curve = None;
+        let back = render_cached(&proxy, &p, &cache);
+        assert_eq!(cache.conversions(), 3, "taking the curve off came from the cache");
+        assert_eq!(before.rgb, back.rgb);
     }
 }

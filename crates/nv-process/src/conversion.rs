@@ -181,8 +181,9 @@ pub(crate) const KODACHROME_DENSITY: [f32; 3] = [0.888, 1.0, 0.687];
 /// On Kodachrome, `conversion.cast_removal` (in [0, 1]) also undoes the film's
 /// colour cast: each channel is raised to `1 / KODACHROME_DENSITY[c]`, which
 /// makes neutral objects' channels equal, and then all channels share one
-/// white, so the blend with the plain result is a true neutral. Any other
-/// image type, or a strength of 0, gets the plain per-channel scaling.
+/// white, so the blend with the plain result is a true neutral. A valid
+/// `film_curve` replaces blue's share with the curve. Any other image type,
+/// or a strength of 0, gets the plain per-channel scaling.
 pub fn normalise_positive(pixels: &[f32], params: &ProcessParams) -> Vec<f32> {
     let n = pixels.len() / 3;
     let (min, max) = positive_range(pixels, params);
@@ -203,11 +204,22 @@ pub fn normalise_positive(pixels: &[f32], params: &ProcessParams) -> Vec<f32> {
     let film = params.conversion.film_density.unwrap_or(KODACHROME_DENSITY);
     let film = [0, 1, 2].map(|c| if film[c].is_finite() && film[c] > 0.05 { film[c] } else { KODACHROME_DENSITY[c] });
     let e: [f32; 3] = film.map(|d| 1.0 / d);
-    let top = (0..3).map(|c| max[c].max(0.0).powf(e[c])).fold(0.001f32, f32::max);
+    let curve = params.conversion.film_curve.filter(|c| c.is_valid());
+    // Blue through the curve when there is one: a light value's density,
+    // -log10 v, is taken back to u by the curve's inverse, and 10^-u is the
+    // light value a neutral of that u has. Clamped so black is finite.
+    let mapped = |c: usize, v: f32| -> f32 {
+        match curve {
+            Some(cv) if c == 2 => 10f32.powf(-cv.inverse(-v.max(1e-6).log10())),
+            Some(cv) if c == 0 && cv.black.is_some() => 10f32.powf(-cv.red_inverse(film[0], -v.max(1e-6).log10())),
+            _ => v.max(0.0).powf(e[c]),
+        }
+    };
+    let top = (0..3).map(|c| mapped(c, max[c])).fold(0.001f32, f32::max);
     for i in 0..n {
         for c in 0..3 {
             let plain = out[i * 3 + c];
-            let corrected = (pixels[i * 3 + c].max(0.0).powf(e[c]) / top).clamp(0.0, 1.0);
+            let corrected = (mapped(c, pixels[i * 3 + c]) / top).clamp(0.0, 1.0);
             out[i * 3 + c] = plain + (corrected - plain) * k;
         }
     }
@@ -396,6 +408,7 @@ fn interior_percentile(pixels: &[f32], w: usize, h: usize, p: f32, region: Optio
 #[cfg(test)]
 mod tests {
     use super::scurve;
+    use crate::film_colour::FilmCurve;
     use crate::params::{ConversionParams, ImageType, ProcessParams, ToneParams};
     use nv_film::FilmProfile;
 
@@ -431,6 +444,7 @@ mod tests {
                 region: None,
                 positive_range: None,
                 film_density: None,
+                film_curve: None,
             },
             tone: ToneParams::default(),
             deconv: crate::deconv::DeconvParams::default(),
@@ -628,6 +642,118 @@ mod tests {
     fn an_empty_kodachrome_picture_does_not_panic() {
         assert!(super::normalise_positive(&[], &positive_params(ImageType::Kodachrome, 1.0)).is_empty());
     }
+
+    const CURVE: FilmCurve = FilmCurve { blue: [0.6, 0.15], top: 1.8, black: None };
+
+    /// A neutral ramp recorded through `curve`: red at 0.885 of green, blue at
+    /// the curve's density, as light values (10 to the minus density).
+    fn curved_ramp(w: usize, h: usize, curve: FilmCurve) -> Vec<f32> {
+        let mut px = Vec::new();
+        for _y in 0..h {
+            for x in 0..w {
+                let g = 0.1 + 1.7 * x as f32 / (w - 1) as f32;
+                px.extend_from_slice(&[10f32.powf(-0.885 * g), 10f32.powf(-g), 10f32.powf(-curve.density(g))]);
+            }
+        }
+        px
+    }
+
+    fn with_curve(mut p: ProcessParams, curve: Option<FilmCurve>) -> ProcessParams {
+        p.conversion.film_curve = curve;
+        p
+    }
+
+    fn bits(v: &[f32]) -> Vec<u32> {
+        v.iter().map(|x| x.to_bits()).collect()
+    }
+
+    /// The Kodachrome correction as it was before curves existed: the reference
+    /// that `None` must match bit for bit.
+    fn plain_kodachrome(pixels: &[f32], params: &ProcessParams) -> Vec<f32> {
+        let n = pixels.len() / 3;
+        let (min, max) = super::positive_range(pixels, params);
+        let mut out = vec![0.0f32; n * 3];
+        for i in 0..n {
+            for c in 0..3 {
+                let range = (max[c] - min[c]).max(0.001);
+                out[i * 3 + c] = ((pixels[i * 3 + c] - min[c]) / range).clamp(0.0, 1.0);
+            }
+        }
+        let k = params.conversion.cast_removal.clamp(0.0, 1.0);
+        let film = params.conversion.film_density.unwrap_or(super::KODACHROME_DENSITY);
+        let film = [0, 1, 2].map(|c| if film[c].is_finite() && film[c] > 0.05 { film[c] } else { super::KODACHROME_DENSITY[c] });
+        let e: [f32; 3] = film.map(|d| 1.0 / d);
+        let top = (0..3).map(|c| max[c].max(0.0).powf(e[c])).fold(0.001f32, f32::max);
+        for i in 0..n {
+            for c in 0..3 {
+                let plain = out[i * 3 + c];
+                let corrected = (pixels[i * 3 + c].max(0.0).powf(e[c]) / top).clamp(0.0, 1.0);
+                out[i * 3 + c] = plain + (corrected - plain) * k;
+            }
+        }
+        out
+    }
+
+    /// A film whose blue share grows with density is neutral through its curve.
+    #[test]
+    fn a_curve_makes_a_curved_neutral_ramp_neutral() {
+        let (w, h) = (200, 4);
+        // The scene's red is 0.885 of green, so the red share is given to match it.
+        let shares = with_film(positive_params(ImageType::Kodachrome, 1.0), Some([0.885, 1.0, 0.687]));
+        let px = curved_ramp(w, h, CURVE);
+        let on = super::normalise_positive(&px, &with_curve(shares.clone(), Some(CURVE)));
+        for p in on.chunks_exact(3) {
+            assert!((p[0] - p[1]).abs() < 1e-3 && (p[2] - p[1]).abs() < 1e-3, "cast left: {p:?}");
+        }
+        // The same scene with the one share and no curve keeps its cast.
+        let off = super::normalise_positive(&px, &shares);
+        let cast = off.chunks_exact(3).map(|p| (p[0] - p[1]).abs().max((p[2] - p[1]).abs())).fold(0.0f32, f32::max);
+        assert!(cast > 0.02, "test image has no cast without the curve: {cast}");
+    }
+
+    /// A curve that is a straight line through the built-in share is that share.
+    #[test]
+    fn a_straight_curve_matches_the_one_share() {
+        let px = curved_ramp(200, 4, FilmCurve { blue: [0.687, 0.0], top: 1.8, black: None });
+        let plain = super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, 1.0));
+        let line = super::normalise_positive(&px, &with_curve(positive_params(ImageType::Kodachrome, 1.0), Some(FilmCurve { blue: [0.687, 0.0], top: 1.8, black: None })));
+        for (a, b) in plain.iter().zip(&line) {
+            assert!((a - b).abs() < 1e-5, "{a} vs {b}");
+        }
+    }
+
+    /// With no curve the output is what it was before curves, bit for bit.
+    #[test]
+    fn none_is_bit_for_bit_the_plain_correction() {
+        let px = curved_ramp(200, 4, CURVE);
+        for k in [0.0, 0.5, 1.0] {
+            let p = positive_params(ImageType::Kodachrome, k);
+            assert_eq!(bits(&super::normalise_positive(&px, &p)), bits(&plain_kodachrome(&px, &p)), "cast removal {k}");
+        }
+        let shares = with_film(positive_params(ImageType::Kodachrome, 1.0), Some([0.8, 1.0, 0.6]));
+        assert_eq!(bits(&super::normalise_positive(&px, &shares)), bits(&plain_kodachrome(&px, &shares)));
+    }
+
+    /// An invalid curve is ignored: it renders exactly like `None`.
+    #[test]
+    fn an_invalid_curve_renders_like_none() {
+        let px = curved_ramp(200, 4, CURVE);
+        let none = bits(&super::normalise_positive(&px, &positive_params(ImageType::Kodachrome, 1.0)));
+        for bad in [FilmCurve::none(), FilmCurve { blue: [0.9, -0.3], top: 1.8, black: None }, FilmCurve { blue: [f32::NAN, 0.1], top: 1.8, black: None }] {
+            let got = super::normalise_positive(&px, &with_curve(positive_params(ImageType::Kodachrome, 1.0), Some(bad)));
+            assert_eq!(bits(&got), none, "{bad:?}");
+        }
+    }
+
+    /// A curve only applies with cast removal on Kodachrome.
+    #[test]
+    fn a_curve_is_ignored_without_cast_removal_or_on_other_films() {
+        let px = curved_ramp(200, 4, CURVE);
+        let zero = positive_params(ImageType::Kodachrome, 0.0);
+        assert_eq!(bits(&super::normalise_positive(&px, &with_curve(zero.clone(), Some(CURVE)))), bits(&super::normalise_positive(&px, &zero)));
+        let pos = positive_params(ImageType::Positive, 1.0);
+        assert_eq!(bits(&super::normalise_positive(&px, &with_curve(pos.clone(), Some(CURVE)))), bits(&super::normalise_positive(&px, &pos)));
+    }
 }
 
 #[cfg(test)]
@@ -653,6 +779,7 @@ mod crosstalk_tests {
                 region: None,
                 positive_range: None,
                 film_density: None,
+                film_curve: None,
             },
             tone: ToneParams::default(),
             deconv: crate::deconv::DeconvParams::default(),

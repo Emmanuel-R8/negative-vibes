@@ -111,6 +111,13 @@ pub struct RenderArgs {
     /// values measured from a roll's slides.
     #[arg(long)]
     pub film_density: Option<String>,
+
+    /// Kodachrome's blue density as a curve of green's, A,B,TOP: A·g + B·g²
+    /// up to green density TOP, straight above (e.g. 0.56,0.136,1.8). Three more
+    /// numbers R,G,B are the density of the film's black, for red and blue to
+    /// run to above TOP.
+    #[arg(long)]
+    pub film_curve: Option<String>,
 }
 
 pub fn run(args: RenderArgs) -> anyhow::Result<()> {
@@ -252,6 +259,21 @@ pub fn run(args: RenderArgs) -> anyhow::Result<()> {
         }
     };
 
+    let film_curve = match &args.film_curve {
+        None => None,
+        Some(s) => {
+            let parts: Vec<Option<f32>> = s.split(',').map(|v| v.trim().parse().ok()).collect();
+            let curve = match parts[..] {
+                [Some(a), Some(b), Some(top)] => Some(nv_process::film_colour::FilmCurve { blue: [a, b], top, black: None }).filter(|c| c.is_valid()),
+                [Some(a), Some(b), Some(top), Some(kr), Some(kg), Some(kb)] => {
+                    Some(nv_process::film_colour::FilmCurve { blue: [a, b], top, black: Some([kr, kg, kb]) }).filter(|c| c.is_valid())
+                }
+                _ => None,
+            };
+            Some(curve.ok_or_else(|| anyhow::anyhow!("--film-curve must be A,B,TOP or A,B,TOP,R,G,B and rise all the way, for example 0.56,0.136,1.8"))?)
+        }
+    };
+
     let params = ProcessParams {
         image_type,
         profile: profile.clone(),
@@ -266,6 +288,7 @@ pub fn run(args: RenderArgs) -> anyhow::Result<()> {
             region: None,
             positive_range: None,
             film_density,
+            film_curve,
         },
         tone: ToneParams::default(),
         deconv: nv_process::DeconvParams { strength: args.deconvolve, px_per_mm: args.dpi.map(|d| d / 25.4) },

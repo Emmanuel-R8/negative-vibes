@@ -86,6 +86,11 @@ pub struct ConversionParams {
     /// `KODACHROME_DENSITY` measured on eight Kodachromes.
     #[serde(default)]
     pub film_density: Option<[f32; 3]>,
+    /// Blue density of a Kodachrome as a curve of green density, fitted from
+    /// slides of one roll ([`crate::film_colour::FilmCurve`]). `None`, or an
+    /// invalid curve, uses the one share of `film_density` for blue.
+    #[serde(default)]
+    pub film_curve: Option<crate::film_colour::FilmCurve>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
