@@ -359,13 +359,7 @@ mod tests {
     #[test]
     fn a_stray_pixel_on_the_holder_does_not_keep_it() {
         let holder = 20;
-        let b = scan(|x, y| {
-            if y < holder || y >= H - holder {
-                if x == 37 { 1.0 } else { 0.001 }
-            } else {
-                0.10 + 0.30 * grain(x, y)
-            }
-        });
+        let b = scan(|x, y| if y < holder || y >= H - holder { if x == 37 { 1.0 } else { 0.001 } } else { 0.10 + 0.30 * grain(x, y) });
         let [_, y0, _, y1] = picture_window(&b).expect("a window");
         assert!((y0 as i64 - holder as i64).abs() <= 2, "top edge at {y0}, holder ends at {holder}");
         assert!((y1 as i64 - (H - holder - 1) as i64).abs() <= 2, "bottom edge at {y1}");
