@@ -117,6 +117,33 @@ flatpak install --user negative-vibes-portal.flatpak
 flatpak run io.github.cschalle.NegativeVibes.Devel//portal
 ```
 
+### Nix
+
+The repository is a flake. To start the app without installing it:
+
+```sh
+nix run github:Emmanuel-R8/negative-vibes     # or `nix run` in a checkout
+```
+
+With Home Manager, add the flake to your inputs and its module to your configuration:
+
+```nix
+inputs.negative-vibes = {
+  url = "github:Emmanuel-R8/negative-vibes";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+
+# in homeManagerConfiguration
+modules = [
+  inputs.negative-vibes.homeModules.default
+  { programs.negative-vibes.enable = true; }
+];
+```
+
+There is also `overlays.default`, which adds `pkgs.negative-vibes`, and `nix develop` for a shell
+with the build dependencies. The scanner driver is part of the system: on NixOS, set
+`hardware.sane.enable = true;` and put your user in the `scanner` group.
+
 ## Building
 
 Requirements:
