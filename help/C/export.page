@@ -20,7 +20,8 @@
   </terms>
   <p>To retouch the photo in another editor, enable <gui>Photo and dust mask</gui>. Each frame gets its own local folder with a full-size, 16-bit sRGB TIFF without dust repair and a matching PNG. White selects repair targets and black protects the rest. Invert the mask if your editor uses the opposite convention. This choice applies to the current export only and keeps both files local.</p>
   <section id="names"><title>File names</title>
-    <p>The file name is made from a template. <code>{roll}</code> is the name of the roll, <code>{frame}</code> the number of the frame (<code>{frame:03}</code> pads it with zeros to three digits), <code>{label}</code> the frame's label, or its number if it has none, <code>{film}</code> the film and <code>{date}</code> today's date. Anything else is copied as typed. A name that exists already gets (2), (3) and so on added: nothing is overwritten.</p>
+    <p>The file name is made from a template. <code>{roll}</code> is the name of the roll, <code>{frame}</code> the number of the frame (<code>{frame:03}</code> pads it with zeros to three digits), <code>{label}</code> the frame's label, or its number if it has none, <code>{film}</code> the film and <code>{date}</code> today's date. Anything else is copied as typed. A name that exists already gets (2), (3) and so on added, so nothing is overwritten.</p>
+    <p>To export a frame again over its earlier file, turn on <gui>Replace Previous Exports</gui>. It replaces only a file that the roll remembers exporting from that same frame, under the same name and in the same folder and format. The old file stays until the new one is complete.</p>
   </section>
   <section id="queue"><title>The export queue</title>
     <p>Exports run one after another while you carry on working, and even while the scanner scans the next frame. The button with the arrow in the header bar lists them and can cancel one or show a finished picture in the file manager.</p>

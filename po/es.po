@@ -659,6 +659,12 @@ msgstr "Correo y contraseña"
 msgid "Embed Colour Profile"
 msgstr "Incrustar perfil de color"
 
+msgid "Replace Previous Exports"
+msgstr "Reemplazar exportaciones anteriores"
+
+msgid "Write over the earlier export of the same frame when it has the same name. Other files are never touched."
+msgstr "Sobrescribe la exportación anterior del mismo fotograma cuando tiene el mismo nombre. Los demás archivos nunca se tocan."
+
 msgid "Embed Metadata"
 msgstr "Incrustar metadatos"
 

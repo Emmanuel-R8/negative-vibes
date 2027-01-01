@@ -171,6 +171,9 @@ pub struct ExportSettings {
     pub template: String,
     /// Export automatically after each scan.
     pub after_scan: bool,
+    /// Write over the file this frame was exported to before, when it has the same name. A file
+    /// that came from anywhere else is never written over.
+    pub replace_previous: bool,
     /// What the person wrote for the roll (F§10), and whether it goes into the files.
     pub metadata: crate::metadata::Metadata,
     pub embed_metadata: bool,
@@ -197,6 +200,7 @@ impl Default for ExportSettings {
             folder: None,
             template: "{roll}-{frame:02}".to_owned(),
             after_scan: true,
+            replace_previous: false,
             metadata: Default::default(),
             embed_metadata: true,
             google_photos: false,

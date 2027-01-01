@@ -49,6 +49,8 @@ pub struct ExportJob {
     /// Folder (created if missing) and file name without extension.
     pub dir: PathBuf,
     pub stem: String,
+    /// Write over this file, an earlier export of the same frame, instead of finding a free name.
+    pub replace: Option<PathBuf>,
     /// Send the file to Google Photos once it is written.
     pub upload: Option<UploadSpec>,
 }
@@ -293,7 +295,8 @@ fn run(job: &ExportJob, events: &Sender<ExportEvent>, cancel: &AtomicBool) -> Re
     // The measured values are fixed from a reduced copy, as in the editor.
     let proxy = Proxy::from_raw(&raw, DEFAULT_PROXY_PIXELS);
     let frozen = freeze(&proxy, &params);
-    let dest = unique_path(&job.dir, &job.stem, job.settings.format.extension());
+    // The file is written beside the old one and takes its place only when complete.
+    let dest = job.replace.clone().unwrap_or_else(|| unique_path(&job.dir, &job.stem, job.settings.format.extension()));
     export_image_full(&raw, &frozen, job.orientation, job.angle, job.xmp.as_deref(), job.dng.as_ref(), &job.settings, &dest, &progress, cancel).map(|report| (report, None))
 }
 
@@ -322,6 +325,7 @@ mod tests {
             dust_pair: false,
             dir: dir.to_owned(),
             stem: "roll-01".into(),
+            replace: None,
             upload: None,
         }
     }

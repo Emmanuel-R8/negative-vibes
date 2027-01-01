@@ -315,6 +315,7 @@ impl Window {
         let Some(roll_id) = self.imp().roll.borrow().as_ref().map(|r| r.id.clone()) else { return };
         let mut no_upload = false;
         let dir = self.export_folder(&settings);
+        let earlier = if settings.replace_previous && !dust_pair { RollStore::from_parts(roll_root.clone(), Roll::new("")).exports() } else { Vec::new() };
 
         let (mut queued, mut unscanned) = (0, Vec::new());
         for &idx in frames {
@@ -379,6 +380,7 @@ impl Window {
                 dng,
                 settings: file_settings,
                 dust_pair,
+                replace: nv_store::previous_export(&earlier, idx, &self.frame_id(idx).unwrap_or_default(), &dir, &stem, settings.format.extension()),
                 dir: dir.clone(),
                 stem,
                 upload,
@@ -542,6 +544,7 @@ impl Window {
             bytes: report.bytes,
             at: now_iso(),
             settings: job.settings.clone(),
+            frame_id: job.frame_id.clone(),
         };
         // A queued job outlives the open document. Never let a matching
         // frame number in another roll receive the completion or the log.

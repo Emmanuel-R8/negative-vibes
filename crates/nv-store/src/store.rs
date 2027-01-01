@@ -16,6 +16,32 @@ pub struct ExportRecord {
     /// ISO 8601, UTC.
     pub at: String,
     pub settings: nv_export::ExportSettings,
+    /// The frame's own id, as its number may come to mean another picture. Empty in records
+    /// written before this was kept.
+    #[serde(default)]
+    pub frame_id: String,
+}
+
+/// The file an earlier export of this frame left at `dir/stem.ext`, or at the `stem (2).ext` it
+/// got instead: the one a new export may write over. `None` when there is none, or when the last
+/// thing written there was another frame.
+pub fn previous_export(records: &[ExportRecord], frame: u32, frame_id: &str, dir: &Path, stem: &str, ext: &str) -> Option<PathBuf> {
+    let plain = dir.join(format!("{stem}.{ext}"));
+    let same_name = |p: &Path| {
+        let numbered = || {
+            let n = p.file_name()?.to_str()?.strip_prefix(stem)?.strip_prefix(" (")?.strip_suffix(&format!(").{ext}"))?;
+            n.parse::<u32>().ok()
+        };
+        p == plain || (p.parent() == Some(dir) && numbered().is_some())
+    };
+    let ours = |p: &Path| {
+        let last = records.iter().rev().find(|r| Path::new(&r.file) == p);
+        last.is_some_and(|r| if r.frame_id.is_empty() { r.frame == frame } else { r.frame_id == frame_id }) && p.is_file()
+    };
+    if ours(&plain) {
+        return Some(plain);
+    }
+    records.iter().rev().map(|r| PathBuf::from(&r.file)).find(|p| same_name(p) && ours(p))
 }
 
 /// Manages a roll folder on disk.
@@ -151,6 +177,46 @@ mod tests {
     }
 
     #[test]
+    fn only_this_frames_own_export_may_be_replaced() {
+        let dir = std::env::temp_dir().join(format!("nv-store-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rec = |frame, id: &str, name: &str| ExportRecord {
+            frame,
+            file: dir.join(name).to_string_lossy().into_owned(),
+            width: 1,
+            height: 1,
+            bytes: 1,
+            at: String::new(),
+            settings: Default::default(),
+            frame_id: id.into(),
+        };
+        for name in ["22.png", "22 (2).png", "3.png", "4.png", "5.png", "6.png", "6 (2).png", "6 (old).png"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let all = [
+            rec(22, "", "22.png"),
+            rec(22, "", "22 (2).png"),
+            rec(4, "deleted", "4.png"),
+            rec(5, "a", "5.png"),
+            rec(8, "b", "5.png"),
+            rec(7, "c", "6.png"),
+            rec(6, "d", "6 (2).png"),
+            rec(9, "e", "gone.png"),
+            rec(6, "d", "6 (old).png"),
+        ];
+        let found = |frame, id: &str, stem: &str| previous_export(&all, frame, id, &dir, stem, "png").map(|p| p.file_name().unwrap().to_str().unwrap().to_owned());
+        assert_eq!(found(22, "x", "22").as_deref(), Some("22.png"), "an old record goes by the number");
+        assert_eq!(found(3, "x", "3"), None, "a file we did not write");
+        assert_eq!(found(4, "new", "4"), None, "the number was given to another picture");
+        assert_eq!(found(5, "a", "5"), None, "another frame was written there since");
+        assert_eq!(found(6, "d", "6").as_deref(), Some("6 (2).png"), "the numbered one is ours");
+        assert_eq!(found(9, "e", "gone"), None, "nothing to replace");
+        assert_eq!(previous_export(&all, 22, "x", &dir, "22", "tif"), None, "another format");
+        assert_eq!(previous_export(&all, 22, "x", &dir.join("other"), "22", "png"), None, "another folder");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn exports_are_remembered_in_order() {
         let dir = std::env::temp_dir().join(format!("nv-store-exports-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -164,6 +230,7 @@ mod tests {
             bytes: 99,
             at: "2026-10-08T12:00:00Z".into(),
             settings: nv_export::ExportSettings::default(),
+            frame_id: "f".into(),
         };
         store.record_export(&rec(1, "/out/a.tif")).unwrap();
         store.record_export(&rec(2, "/out/b.tif")).unwrap();

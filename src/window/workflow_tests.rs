@@ -62,8 +62,15 @@ fn edit_selection_during_scan_and_switch_rolls() {
     wait_for(|| ticks.get() >= 2);
     imp.scanner_name.replace("Plustek OpticFilm 8200i".into());
     snapshot(&win, "start");
-    imp.image_type_row.borrow().as_ref().unwrap().set_selected(1);
+    let type_row = imp.image_type_row.borrow().clone().unwrap();
+    let shown_profile = || win.film_profile_list()[imp.profile_row.borrow().as_ref().unwrap().selected() as usize].id.clone();
+    type_row.set_selected(3);
+    assert_eq!((win.effective_params(1).profile.id, shown_profile()), ("generic-positive".into(), "generic-positive".into()), "a Kodachrome is a slide");
+    type_row.set_selected(0);
+    assert_eq!((win.effective_params(1).profile.id, shown_profile()), ("generic-colour-negative".into(), "generic-colour-negative".into()));
+    type_row.set_selected(1);
     assert_eq!(win.effective_params(1).image_type, nv_process::params::ImageType::BwNegative);
+    assert_eq!(win.effective_params(1).profile.id, "generic-bw-negative");
     // The whole film profile, so editing it later leaves this roll alone.
     let film = imp.roll.borrow().as_ref().unwrap().settings.process.film.clone();
     assert_eq!(film.map(|f| f.id), Some(win.effective_params(1).profile.id));
@@ -1037,6 +1044,28 @@ fn check_default_export_folder(win: &Window) {
     wait_for(|| !win.exports_active());
     let super::export::JobState::Done(photo) = imp.export_jobs.borrow()[first].state.clone() else { panic!("not written") };
     assert!(photo.starts_with(&default) && photo.is_file(), "{}", photo.display());
+
+    let files = || std::fs::read_dir(&default).unwrap().count();
+    let again = |replace: bool| {
+        imp.roll.borrow_mut().as_mut().unwrap().settings.export.replace_previous = replace;
+        let n = imp.export_jobs.borrow().len();
+        win.queue_export(&[1]);
+        wait_for(|| !win.exports_active());
+        let super::export::JobState::Done(p) = imp.export_jobs.borrow()[n].state.clone() else { panic!("not written") };
+        p
+    };
+    let before = files();
+    assert_ne!(again(false), photo, "off: the earlier file stays");
+    assert_eq!(files(), before + 1);
+    std::fs::write(&photo, b"old").unwrap();
+    assert_eq!(again(true), photo, "on: the earlier file is replaced");
+    assert_eq!(files(), before + 1);
+    assert!(std::fs::metadata(&photo).unwrap().len() > 100, "by the new picture");
+    let dialog = show_dialog(win, "export");
+    let switch = find(&dialog, &|r: &adw::SwitchRow| r.title() == tr("Replace Previous Exports")).unwrap();
+    assert!(switch.is_active(), "the roll remembers the choice");
+    dialog.close();
+    imp.roll.borrow_mut().as_mut().unwrap().settings.export.replace_previous = false;
 
     let chosen = root.join("chosen");
     imp.roll.borrow_mut().as_mut().unwrap().settings.export.folder = Some(chosen.clone());

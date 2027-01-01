@@ -1135,7 +1135,8 @@ Open Folder, Scan Another Roll).
 - **Export** (Ctrl+E): preset (Lossless archive as TIF or as PNG, Share, Print, Google Photos), format (TIFF, JPEG, PNG,
   DNG, and the raw), depth, compression, quality, colour space, grey, profile, size (original,
   long edge, fit in a box, percent, named sizes; never larger than the scan), folder, name
-  template with a live example, metadata, and *Send to Google Photos* with an album per roll,
+  template with a live example, *Replace Previous Exports* (off by default; only over a file
+  `exports.json` says came from the same frame), metadata, and *Send to Google Photos* with an album per roll,
   and *Send Each New Scan*, which turns that on together with *Export After Each Scan*. Export acts on the
   selected frame when it is scanned, else on all scanned frames, and is disabled when there is nothing to export.
 - **Metadata** (Ctrl+I): the IPTC/XMP fields, with presets.

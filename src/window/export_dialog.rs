@@ -95,6 +95,11 @@ impl Window {
             .subtitle(tr("The author, caption and film details from Metadata (Ctrl+I)"))
             .active(current.embed_metadata)
             .build();
+        let replace_previous = adw::SwitchRow::builder()
+            .title(tr("Replace Previous Exports"))
+            .subtitle(tr("Write over the earlier export of the same frame when it has the same name. Other files are never touched."))
+            .active(current.replace_previous)
+            .build();
         let after_scan = adw::SwitchRow::builder().title(tr("Export After Each Scan")).active(current.after_scan).build();
         let google_sub = if self.google_signed_in() {
             tr("Signed in. Every picture you export is added to your library")
@@ -148,6 +153,7 @@ impl Window {
                 google_album_name.clone(),
             );
             let metadata = current.metadata.clone();
+            let replace_previous = replace_previous.clone();
             Rc::new(move || ExportSettings {
                 format: FORMATS[(format.selected() as usize).min(3)],
                 bit_depth: if depth.selected() == 1 { 16 } else { 8 },
@@ -167,6 +173,7 @@ impl Window {
                 folder: folder.borrow().clone(),
                 template: template.text().to_string(),
                 after_scan: after_scan.is_active(),
+                replace_previous: replace_previous.is_active(),
                 metadata: metadata.clone(),
                 embed_metadata: embed_meta.is_active(),
                 google_photos: google.is_active(),
@@ -400,6 +407,7 @@ impl Window {
         g_files.add(&folder_row);
         g_files.add(&template);
         g_files.add(&preview);
+        g_files.add(&replace_previous);
         g_files.add(&embed_meta);
         let omit_location = adw::SwitchRow::builder()
             .title(tr("Hide all locations for this export"))
@@ -419,6 +427,7 @@ impl Window {
             g_format.upcast_ref(),
             g_colour.upcast_ref(),
             embed_meta.upcast_ref(),
+            replace_previous.upcast_ref(),
             omit_location.upcast_ref(),
             after_scan.upcast_ref(),
             edit_meta.upcast_ref(),

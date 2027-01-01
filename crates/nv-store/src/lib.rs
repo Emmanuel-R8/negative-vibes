@@ -5,7 +5,7 @@ pub mod store;
 
 pub use model::{Frame, FrameState, Geometry, RawRef, Roll};
 pub use raw_io::{RawReader, RawWriter};
-pub use store::{ExportRecord, RollStore};
+pub use store::{ExportRecord, RollStore, previous_export};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
