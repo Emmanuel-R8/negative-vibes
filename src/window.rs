@@ -1634,6 +1634,7 @@ impl Window {
         let win_weak = self.downgrade();
         image_type_row.connect_selected_notify(move |_| {
             let Some(win) = win_weak.upgrade().filter(|w| !w.imp().updating_ui.get()) else { return };
+            win.suit_profile_to_type();
             win.on_params_changed();
             win.update_dust_availability();
             win.update_scan_size();
@@ -1745,6 +1746,7 @@ impl Window {
                 if old.image_type != new_params.image_type {
                     let mut new = old.clone();
                     new.image_type = new_params.image_type;
+                    new.profile = new_params.profile.clone();
                     self.record_edit(&old, &new);
                     self.imp().proc_params.replace(Some(new));
                 }
@@ -1774,6 +1776,18 @@ impl Window {
         let imp = self.imp();
         let dpi = self.selected().and_then(|i| imp.roll.borrow().as_ref()?.frame(i)?.raw.as_ref().map(|r| r.scan.resolution_dpi)).filter(|d| *d > 0)?;
         Some(dpi as f32 / 25.4)
+    }
+
+    /// After a change of film type: a profile for another kind of film gives way to the generic
+    /// one for this kind. It is part of the same edit, so one undo takes back both.
+    fn suit_profile_to_type(&self) {
+        let list = self.film_profile_list();
+        let (Some(params), Some(row)) = (self.read_params_from_inspector(), self.imp().profile_row.borrow().clone()) else { return };
+        if let Some(i) = guided_ui::suiting_profile(&list, params.image_type, &params.profile.id) {
+            self.imp().updating_ui.set(true);
+            row.set_selected(i as u32);
+            self.imp().updating_ui.set(false);
+        }
     }
 
     fn read_params_from_inspector(&self) -> Option<ProcessParams> {
@@ -1907,7 +1921,11 @@ impl Window {
         }
 
         let profiles = self.film_profile_list();
-        if let Some(idx) = profiles.iter().position(|p| p.id == params.profile.id)
+        // Slides do not use the profile, so a negative's left on one by an older version only
+        // misleads: show the generic slide instead. A negative shows what it is rendered with.
+        let slide = matches!(params.image_type, nv_process::params::ImageType::Positive | nv_process::params::ImageType::Kodachrome);
+        let shown = if slide { guided_ui::suiting_profile(&profiles, params.image_type, &params.profile.id) } else { profiles.iter().position(|p| p.id == params.profile.id) };
+        if let Some(idx) = shown
             && let Some(r) = self.imp().profile_row.borrow().as_ref()
         {
             r.set_selected(idx as u32);

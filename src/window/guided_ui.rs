@@ -25,14 +25,24 @@ const TYPES: [(&str, ImageType); 4] = [
     ("Kodachrome slide", ImageType::Kodachrome),
 ];
 
-/// Profiles that suit an image type, generic first.
-fn stocks_for(t: ImageType) -> Vec<FilmProfile> {
-    let kind = |k: &FilmKind| match t {
+/// Whether a film profile of kind `k` describes film of type `t`.
+fn suits(t: ImageType, k: &FilmKind) -> bool {
+    match t {
         ImageType::ColourNegative => *k == FilmKind::ColourNegative,
         ImageType::BwNegative => *k == FilmKind::BwNegative,
         ImageType::Positive | ImageType::Kodachrome => matches!(k, FilmKind::ColourReversal | FilmKind::BwReversal),
-    };
-    let mut v: Vec<FilmProfile> = nv_film::all_profiles().into_iter().filter(|p| kind(&p.kind)).collect();
+    }
+}
+
+/// Where in `list` the profile for film of type `t` is: the one called `id` when it suits that
+/// type, else the generic one for the type.
+pub(super) fn suiting_profile(list: &[FilmProfile], t: ImageType, id: &str) -> Option<usize> {
+    list.iter().position(|p| p.id == id && suits(t, &p.kind)).or_else(|| list.iter().position(|p| p.vendor == "Generic" && suits(t, &p.kind)))
+}
+
+/// Profiles that suit an image type, generic first.
+fn stocks_for(t: ImageType) -> Vec<FilmProfile> {
+    let mut v: Vec<FilmProfile> = nv_film::all_profiles().into_iter().filter(|p| suits(t, &p.kind)).collect();
     v.sort_by_key(|p| p.vendor != "Generic");
     v
 }
@@ -545,6 +555,17 @@ mod tests {
         assert_eq!(fit_dpi(&[1200, 2400], 3600), 2400);
         assert_eq!(fit_dpi(&[1200, 2400], 100), 1200);
         assert_eq!(fit_dpi(&[], 2400), 2400);
+    }
+
+    #[test]
+    fn a_profile_of_another_kind_of_film_gives_way_to_the_generic_one() {
+        let list = nv_film::builtin_profiles();
+        let pick = |t, id: &str| list[suiting_profile(&list, t, id).unwrap()].id.clone();
+        assert_eq!(pick(ImageType::Kodachrome, "generic-colour-negative"), "generic-positive");
+        assert_eq!(pick(ImageType::Positive, "kodak-portra-400"), "generic-positive");
+        assert_eq!(pick(ImageType::BwNegative, "generic-positive"), "generic-bw-negative");
+        assert_eq!(pick(ImageType::ColourNegative, "generic-positive"), "generic-colour-negative");
+        assert_eq!(pick(ImageType::ColourNegative, "kodak-portra-400"), "kodak-portra-400", "a chosen film that suits stays");
     }
 
     #[test]

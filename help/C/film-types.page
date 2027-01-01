@@ -24,7 +24,7 @@
     <p>You can also fit the curve yourself. Choose <gui>Grey</gui> and click pavement, concrete or something white in at least three slides, some light and some dark. An object that is not grey also helps if it is in several slides: choose <gui>Same object 1</gui> before clicking it. Click a ring to remove it. The window leaves out each slide in turn and shows how well the others predict it; lower is better. <gui>Show Corrected With the Fit</gui> lets you compare before pressing <gui>Apply</gui>. The curve is used for scans only, so a preview can look different from its scan. Your points are kept with the roll.</p>
   </section>
   <section id="film-profile"><title>Film profiles</title>
-    <p>A film profile describes a kind of film: the colour of its base, how its colour layers respond and how dense it can get. Choose the one that matches your film under <gui>Film Profile</gui>. The generic profiles work for any film of their type.</p>
+    <p>A film profile describes a kind of film: the colour of its base, how its colour layers respond and how dense it can get. Choose the one that matches your film under <gui>Film Profile</gui>. The generic profiles work for any film of their type. When you change the type, a profile for another kind of film is replaced by the generic one. Slides are not changed by the profile.</p>
     <p>You can make a profile for a film you use often, see <link xref="profiles"/>.</p>
   </section>
   <section id="film-base"><title>Film base</title>

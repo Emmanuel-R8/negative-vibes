@@ -553,6 +553,18 @@ mod tests {
         ProcessParams { image_type, ..params([0.6, 0.3, 0.18], cast_removal) }
     }
 
+    /// The window changes the film profile with the film type, which must not change a slide.
+    #[test]
+    fn a_slide_does_not_depend_on_the_film_profile() {
+        let px = kodachrome_ramp(200, 4);
+        let proxy = crate::Proxy::new(200, 4, 1, px);
+        for t in [ImageType::Positive, ImageType::Kodachrome] {
+            let p = ProcessParams { profile: FilmProfile::generic_colour_negative(), ..positive_params(t, 1.0) };
+            let with = |profile| crate::render(&proxy, &ProcessParams { profile, ..p.clone() });
+            assert_eq!(with(FilmProfile::generic_colour_negative()), with(FilmProfile::generic_positive()), "{t:?}");
+        }
+    }
+
     /// Kodachrome's cast is a per-channel contrast mismatch on neutral objects.
     /// Raising each channel to the inverse slope and sharing one white undoes
     /// it, so every neutral of the ramp comes out with equal channels.
