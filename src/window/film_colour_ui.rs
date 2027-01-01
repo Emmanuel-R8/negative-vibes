@@ -227,7 +227,7 @@ struct Ui {
     win: glib::WeakRef<Window>,
     root: PathBuf,
     now: [f32; 3],
-    progress: gtk::Label,
+    progress: gtk::ProgressBar,
     list: gtk::Box,
     summary: gtk::Label,
     uncertain: gtk::Label,
@@ -343,6 +343,17 @@ pub(super) fn frame_name(roll: &nv_store::Roll, idx: u32) -> String {
     roll.frame(idx).and_then(|f| f.label.clone()).unwrap_or_else(|| format!("{} {idx}", tr("Frame")))
 }
 
+/// The bar along the bottom of a window while its slides are measured.
+pub(super) fn measuring_bar() -> gtk::ProgressBar {
+    gtk::ProgressBar::builder().show_text(true).text(tr("Measuring…")).margin_top(10).margin_bottom(14).margin_start(18).margin_end(18).build()
+}
+
+/// `done` slides of `total` are measured and the next one is under way.
+pub(super) fn show_measuring(bar: &gtk::ProgressBar, done: usize, total: usize) {
+    bar.set_text(Some(&tr_format!("Measuring frame {n} of {total}…", n = done + 1, total = total)));
+    bar.set_fraction(done as f64 / total.max(1) as f64);
+}
+
 impl Window {
     /// The menu action: measure the selected Kodachrome slides and open the dialog.
     pub(super) fn open_measure_film_colour(&self) {
@@ -391,7 +402,7 @@ impl Window {
         header.pack_start(&cancel);
         header.pack_end(&apply);
 
-        let progress = gtk::Label::builder().label(tr("Measuring…")).xalign(0.0).wrap(true).css_classes(["dim-label"]).build();
+        let progress = measuring_bar();
         let intro = gtk::Label::builder()
             .label(tr("The brightest spots in each picture are used, because they are usually white. Leave out a slide whose marked spots are not white."))
             .xalign(0.0)
@@ -406,7 +417,6 @@ impl Window {
         body.set_margin_start(12);
         body.set_margin_end(12);
         body.append(&intro);
-        body.append(&progress);
         body.append(&list);
         body.append(&summary);
         body.append(&uncertain);
@@ -415,6 +425,7 @@ impl Window {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&header);
         content.append(&scroller);
+        content.append(&progress);
         window.set_content(Some(&content));
 
         let ui = Rc::new(Ui {
@@ -477,7 +488,7 @@ impl Window {
                 if !ui.alive() {
                     return;
                 }
-                ui.progress.set_label(&tr_format!("Measuring frame {n} of {total}…", n = n + 1, total = total));
+                show_measuring(&ui.progress, n, total);
                 let job_src = cands[i].source.clone();
                 let measured = gio::spawn_blocking(move || measure_source(job_src, params)).await.ok().flatten();
                 cands[i].measured = measured;

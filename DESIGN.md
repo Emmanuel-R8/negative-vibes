@@ -1132,7 +1132,7 @@ Open Folder, Scan Another Roll).
   delete, create) and **Google Photos** (sign in and out, *Send New Rolls to Google Photos*, which new rolls start
   with, and an Advanced section with a client ID and secret, for builds that have none baked in or
   for your own Google project).
-- **Export** (Ctrl+E): preset (Archive, Share, Print, Google Photos), format (TIFF, JPEG, PNG,
+- **Export** (Ctrl+E): preset (Lossless archive as TIF or as PNG, Share, Print, Google Photos), format (TIFF, JPEG, PNG,
   DNG, and the raw), depth, compression, quality, colour space, grey, profile, size (original,
   long edge, fit in a box, percent, named sizes; never larger than the scan), folder, name
   template with a live example, metadata, and *Send to Google Photos* with an album per roll,

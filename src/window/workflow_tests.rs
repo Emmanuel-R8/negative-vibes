@@ -206,6 +206,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     snapshot(&win, "tulipes");
     check_sides(&win);
     check_dust_pair_export(&win);
+    check_export_format_rows(&win);
     super::batch::check_advance_buttons(&win);
     check_infrared_guard(&win);
     check_suggestions(&win);
@@ -257,6 +258,42 @@ fn check_dust_pair_export(win: &Window) {
 
 /// The bar offers a correction, applies it only when asked, and stays away
 /// once answered. Taking a scanner profile off has to survive reloading.
+/// The export window shows only what applies to the format, and a look at JPEG does not
+/// turn a 16-bit PNG into an 8-bit one.
+fn check_export_format_rows(win: &Window) {
+    let before = win.export_settings();
+    {
+        let mut roll = win.imp().roll.borrow_mut();
+        let export = &mut roll.as_mut().unwrap().settings.export;
+        export.format = nv_export::ExportFormat::Png;
+        export.bit_depth = 16;
+    }
+    let dialog = show_dialog(win, "export");
+    let row = |name: &str| find(&dialog, &|r: &adw::ComboRow| r.title() == tr(name)).unwrap();
+    let quality = find(&dialog, &|r: &adw::SpinRow| r.title() == tr("Quality")).unwrap();
+    let (format, depth, compression) = (row("Format"), row("Bit Depth"), row("Compression"));
+    let shown = || (depth.get_visible(), compression.get_visible(), quality.get_visible());
+    assert_eq!(shown(), (true, false, false), "PNG");
+    assert_eq!(format.subtitle().unwrap(), tr("Lossless: every pixel is kept exactly"));
+    snapshot(&dialog, "export-png");
+    format.set_selected(1);
+    assert_eq!(shown(), (false, false, true), "JPEG");
+    format.set_selected(2);
+    assert_eq!((shown(), depth.selected()), ((true, false, false), 1), "back to a 16-bit PNG");
+    format.set_selected(0);
+    assert_eq!(shown(), (true, true, false), "TIFF");
+    format.set_selected(3);
+    assert_eq!(shown(), (false, false, false), "DNG");
+    format.set_selected(1);
+    depth.set_selected(0);
+    row("Preset").set_selected(2);
+    assert_eq!((format.selected(), depth.selected(), shown()), (2, 1, (true, false, false)), "Lossless archive as PNG");
+    row("Preset").set_selected(1);
+    assert_eq!((format.selected(), depth.selected(), compression.selected()), (0, 1, 2), "Lossless archive as TIF");
+    dialog.close();
+    win.imp().roll.borrow_mut().as_mut().unwrap().settings.export = before;
+}
+
 fn check_suggestions(win: &Window) {
     use nv_process::params::ImageType;
     let imp = win.imp();
@@ -773,7 +810,16 @@ fn check_film_curve(win: &Window) {
 
     let dialog = show_dialog(win, "film-curve");
     let ui = super::film_curve_ui::open_state(win).expect("the window's state");
+    let bar = find::<gtk::ProgressBar>(&dialog, &|_: &gtk::ProgressBar| true).expect("the progress bar");
+    wait_for(|| bar.fraction() > 0.0);
+    assert!(bar.is_visible() && bar.text().is_some_and(|t| t.contains('5')), "{:?}", bar.text());
     wait_for(|| ui.shown_id().is_some());
+    assert!(!bar.is_visible(), "the bar goes when every slide is measured");
+    // These slides are measured too fast for a picture, so put the bar back for one.
+    super::film_colour_ui::show_measuring(&bar, 2, 5);
+    bar.set_visible(true);
+    snapshot(&dialog, "film-curve-measuring");
+    bar.set_visible(false);
     let list = find::<gtk::ListBox>(&dialog, &|_: &gtk::ListBox| true).expect("the slide list");
     let select = |i: usize| {
         if ui.current_slide() == Some(i) {

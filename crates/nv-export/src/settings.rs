@@ -243,10 +243,14 @@ impl ExportSettings {
         }
     }
 
-    /// The three purposes of DESIGN.md §8.5.
+    /// The purposes of DESIGN.md §8.5, with the archive in either lossless format, and Google Photos.
     pub fn presets() -> Vec<(&'static str, ExportSettings)> {
         vec![
-            ("Archive", ExportSettings { format: ExportFormat::Tiff, bit_depth: 16, compression: Compression::Deflate, colour_space: ColourSpace::AdobeRgb, ..Default::default() }),
+            (
+                "Lossless archive as TIF",
+                ExportSettings { format: ExportFormat::Tiff, bit_depth: 16, compression: Compression::Deflate, colour_space: ColourSpace::AdobeRgb, ..Default::default() },
+            ),
+            ("Lossless archive as PNG", ExportSettings { format: ExportFormat::Png, bit_depth: 16, colour_space: ColourSpace::AdobeRgb, ..Default::default() }),
             ("Share", ExportSettings { format: ExportFormat::Jpeg, bit_depth: 8, jpeg_quality: 90, colour_space: ColourSpace::Srgb, ..Default::default() }),
             ("Print", ExportSettings { format: ExportFormat::Tiff, bit_depth: 8, compression: Compression::Lzw, colour_space: ColourSpace::AdobeRgb, ..Default::default() }),
             ("Google Photos", ExportSettings::google_photos_preset()),
@@ -344,7 +348,11 @@ mod tests {
     #[test]
     fn presets_have_distinct_purposes() {
         let p = ExportSettings::presets();
-        assert_eq!(p.len(), 4);
+        assert_eq!(p.len(), 5);
+        for (name, format) in [("Lossless archive as TIF", ExportFormat::Tiff), ("Lossless archive as PNG", ExportFormat::Png)] {
+            let s = &p.iter().find(|(n, _)| *n == name).unwrap().1;
+            assert_eq!((s.format, s.bit_depth, s.size), (format, 16, OutputSize::Original), "{name} keeps everything");
+        }
         assert!(p.iter().any(|(n, s)| *n == "Share" && s.format == ExportFormat::Jpeg));
         let g = p.iter().find(|(n, _)| *n == "Google Photos").map(|(_, s)| s.clone()).unwrap();
         assert!(g.google_photos && g.google_album && g.format == ExportFormat::Jpeg && g.bit_depth == 8);

@@ -178,9 +178,10 @@ impl Window {
         // What applies to what, and the example name.
         let refresh = {
             let pair = pair.downgrade();
-            let (win, read, depth, compression, quality, preview, folder_row, folder, size, size_value, space, grey, embed, google_album, google_album_name) = (
+            let (win, read, format, depth, compression, quality, preview, folder_row, folder, size, size_value, space, grey, embed, google_album, google_album_name) = (
                 self.downgrade(),
                 read.clone(),
+                format.clone(),
                 depth.clone(),
                 compression.clone(),
                 quality.clone(),
@@ -204,15 +205,20 @@ impl Window {
                 for w in [size.upcast_ref::<gtk::Widget>(), space.upcast_ref(), grey.upcast_ref(), embed.upcast_ref()] {
                     w.set_sensitive(!dng);
                 }
-                depth.set_sensitive(!jpeg && !dng);
-                if jpeg {
-                    depth.set_selected(0);
-                }
-                compression.set_sensitive(s.format == ExportFormat::Tiff);
+                // Only what applies to the format is shown: a quality of 92 beside PNG reads as a loss.
+                // The depth keeps its value under JPEG, which is always written as 8 bit, so that
+                // going back to PNG or TIFF does not leave 8 bit behind.
+                depth.set_visible(!jpeg && !dng);
+                compression.set_visible(s.format == ExportFormat::Tiff);
+                quality.set_visible(jpeg);
+                format.set_subtitle(match s.format {
+                    ExportFormat::Tiff | ExportFormat::Png => tr("Lossless: every pixel is kept exactly"),
+                    ExportFormat::Jpeg => tr("Smaller files, always 8 bit, with some loss of detail"),
+                    ExportFormat::Dng => "",
+                });
                 google_album.set_sensitive(s.google_photos);
                 google_album_name.set_sensitive(s.google_photos && s.google_album);
                 size_value.set_sensitive(!dng);
-                quality.set_sensitive(jpeg);
                 let n = OutputSize::presets().len();
                 let custom = size.selected() as usize >= n;
                 size_value.set_visible(custom);

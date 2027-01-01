@@ -152,6 +152,12 @@ msgstr "Aplica"
 msgid "Apply to"
 msgstr "Aplica a"
 
+msgid "Lossless archive as TIF"
+msgstr "Arxiu sense pèrdua en TIF"
+
+msgid "Lossless archive as PNG"
+msgstr "Arxiu sense pèrdua en PNG"
+
 msgid "Archive"
 msgstr "Arxiu"
 
@@ -1588,6 +1594,12 @@ msgstr "Col·loca la pel·lícula al suport i genera la vista prèvia per detect
 
 msgid "Put the target slide in the scanner and press Scan Now, or choose a scan you made earlier"
 msgstr "Col·loca la diapositiva de calibratge a l’escàner i prem «Escaneja ara» o tria un escaneig anterior"
+
+msgid "Lossless: every pixel is kept exactly"
+msgstr "Sense pèrdua: cada píxel es conserva exactament"
+
+msgid "Smaller files, always 8 bit, with some loss of detail"
+msgstr "Fitxers més petits, sempre de 8 bits, amb una mica de pèrdua de detall"
 
 msgid "Quality"
 msgstr "Qualitat"

@@ -225,7 +225,7 @@ pub(super) struct Ui {
     errors: gtk::Label,
     per_slide: gtk::Box,
     apply: gtk::Button,
-    progress: gtk::Label,
+    progress: gtk::ProgressBar,
     /// Each slide's votes, from the measuring pass.
     modes: RefCell<Vec<Option<SlideModes>>>,
     /// The automatic fit; on screen while `automatic` is set, else the point fit is.
@@ -688,7 +688,7 @@ impl Window {
         let advice = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["heading"]).build();
         let errors = gtk::Label::builder().xalign(0.0).wrap(true).build();
         let per_slide = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        let progress = gtk::Label::builder().label(tr("Measuring…")).xalign(0.0).wrap(true).css_classes(["dim-label"]).build();
+        let progress = super::film_colour_ui::measuring_bar();
         let builtin = gtk::Button::builder().label(tr("Use Built-In")).halign(gtk::Align::Start).build();
         let remove_all = gtk::Button::builder().label(tr("Remove All Points")).halign(gtk::Align::Start).build();
         let right = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -714,7 +714,6 @@ impl Window {
         );
         right.append(&message);
         right.append(&remove_all);
-        right.append(&progress);
         right.append(&advice);
         let caption = gtk::Label::builder().label(tr("Error on slides left out of the fit")).xalign(0.0).css_classes(["caption"]).wrap(true).build();
         right.append(&caption);
@@ -729,7 +728,9 @@ impl Window {
         columns.append(&right_scroll);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.append(&header);
+        columns.set_vexpand(true);
         content.append(&columns);
+        content.append(&progress);
         window.set_content(Some(&content));
 
         let blacks = vec![None; slides.len()];
@@ -910,7 +911,7 @@ fn load(ui: &Rc<Ui>, per_slide: Vec<Vec<(usize, [f64; 2])>>) {
             if !ui.alive() {
                 return;
             }
-            ui.progress.set_label(&tr_format!("Measuring frame {n} of {total}…", n = i + 1, total = total));
+            super::film_colour_ui::show_measuring(&ui.progress, i, total);
             ui.progress.set_visible(true);
             let source = ui.slides[i].source.clone();
             let coords: Vec<[f64; 2]> = pts.iter().map(|(_, c)| *c).collect();

@@ -152,6 +152,12 @@ msgstr "Aplicar"
 msgid "Apply to"
 msgstr "Aplicar a"
 
+msgid "Lossless archive as TIF"
+msgstr "Archivo sin pérdida en TIF"
+
+msgid "Lossless archive as PNG"
+msgstr "Archivo sin pérdida en PNG"
+
 msgid "Archive"
 msgstr "Archivo"
 
@@ -1588,6 +1594,12 @@ msgstr "Coloca la película en el soporte y genera la vista previa para detectar
 
 msgid "Put the target slide in the scanner and press Scan Now, or choose a scan you made earlier"
 msgstr "Coloca la diapositiva de calibración en el escáner y pulsa «Escanear ahora» o elige un escaneo anterior"
+
+msgid "Lossless: every pixel is kept exactly"
+msgstr "Sin pérdida: cada píxel se conserva exactamente"
+
+msgid "Smaller files, always 8 bit, with some loss of detail"
+msgstr "Archivos más pequeños, siempre de 8 bits, con algo de pérdida de detalle"
 
 msgid "Quality"
 msgstr "Calidad"
