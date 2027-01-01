@@ -7,6 +7,53 @@ The scan is kept exactly as the scanner delivered it (16-bit, linear, with the i
 plane when the scanner has one). Everything else is a stack of settings applied on top, so
 you can change your mind about the look at any time and export again.
 
+## What this fork adds
+
+This is a fork of [cschalle/negative-vibes](https://github.com/cschalle/negative-vibes), worked on
+with 35 mm Kodachrome slides and an OpticFilm 8200i. To install it, use [Nix](#nix) or
+[build it](#building): the Flatpak is the original project's and does not have these changes.
+
+**Kodachrome colour**
+
+- **Cast Removal** corrects Kodachrome's blue cast by evening out the contrast of its three dyes.
+  A white balance alone leaves most of the cast in place.
+- **Measure Film Colour…** measures the correction from your own slides, three or more of one
+  film, instead of using the built-in values.
+- **Fit Colour Curve…** is for a roll whose dark slides stay yellow or green while the light ones
+  look right. **Automatic** fits it without any clicks: it takes the commonest colour at each
+  darkness as grey, and checks the result on the brightest whites. If they disagree, as on a roll
+  of blue skies and coloured walls, it says so and keeps the built-in correction. It works best
+  with twelve or more scanned slides. You can also click grey things yourself. The curve is used
+  for full scans, not for previews.
+- A bar over the picture offers a correction when a slide looks as if it needs one. Nothing changes
+  until you accept it.
+
+**Rolls and export**
+
+- A roll reopens as you left it, with the look it was saved with, also in later versions. The last
+  roll opens at start.
+- The sidebar shows each frame as scanned beside the corrected picture. Click either to see it
+  large.
+- Exports go to an `exported` folder inside the roll, unless you choose another. Deleting the
+  roll's folder therefore deletes its exports too.
+- TIFF files carry the date, caption, scanner and place as EXIF as well as XMP. JPEG, PNG and TIFF
+  files name the author and copyright, accented letters are kept, and Kodachrome is filled in as
+  the film.
+
+**Scanning**
+
+- Infrared is recorded for every film except black and white negatives. It finds dust on colour
+  negatives and E-6 slides. Kodachrome's dyes block infrared, so there it is only kept with the
+  scan.
+- The holder is no longer mistaken for part of a contrasty slide, which used to crop the picture.
+- [Pull request #5](https://github.com/cschalle/negative-vibes/pull/5) by Borja Balsera is merged:
+  infrared on the original 8200i, editing while scanning, metadata per frame, Immich, the photo
+  and dust mask export, and the Spanish and Catalan translations.
+
+**Nix:** a [flake](#nix) with a package, a Home Manager module, an overlay and a development shell.
+
+[DESIGN.md](DESIGN.md) explains how the colour corrections work and how they were measured.
+
 ## Working with a roll
 
 Use **Ctrl+N** to save the current roll and start an empty one. Rename it with the pencil in the sidebar. **Ctrl+O** reopens a saved `.nvroll` folder.
@@ -76,6 +123,7 @@ naming, folder, colour space and embedded profile and metadata.*
   cast correction, roll analysis, and a film profile library with a profile builder.
 - **Tone and colour:** levels, curves, pipettes, colour wheel, selective colour, IT8
   calibration (through ArgyllCMS), colour-to-grey.
+- **Kodachrome:** cast correction with built-in values, or measured or fitted on your own roll.
 - **Cleaning and detail:** infrared dust removal, software dust removal, brush masks, unsharp
   mask, noise reduction, local contrast, a 1:1 loupe.
 - **Output:** TIFF, JPEG, PNG, DNG, HDR RAW and HDRi RAW; ICC profiles; XMP/IPTC metadata and
@@ -87,7 +135,12 @@ Help pages are in `help/` (open them with F1 in the app, or `yelp help/C`).
 
 ## Installing
 
-The easiest way is the Flatpak, built automatically from the latest code on `main`.
+For this fork, with the changes listed [above](#what-this-fork-adds), use [Nix](#nix) or
+[build it yourself](#building).
+
+### Flatpak (the original project)
+
+This Flatpak is built from the original project's `main`, without this fork's changes.
 
 ```sh
 # Once: add Flathub, where the GNOME runtime comes from
@@ -119,30 +172,74 @@ flatpak run io.github.cschalle.NegativeVibes.Devel//portal
 
 ### Nix
 
-The repository is a flake. To start the app without installing it:
+The repository is a flake for `x86_64-linux` and `aarch64-linux` (only the first has been tried).
+Flakes have to be enabled: `experimental-features = nix-command flakes`.
+
+**Run it without installing.** The first time, Nix compiles the app, which takes a while.
 
 ```sh
-nix run github:Emmanuel-R8/negative-vibes     # or `nix run` in a checkout
+nix run github:Emmanuel-R8/negative-vibes
+nix run                                       # the same, in a checkout
 ```
 
-With Home Manager, add the flake to your inputs and its module to your configuration:
+**Install it for your user**, without Home Manager:
+
+```sh
+nix profile install github:Emmanuel-R8/negative-vibes
+```
+
+**Home Manager.** Add the flake to your inputs, and its module to your configuration:
 
 ```nix
-inputs.negative-vibes = {
-  url = "github:Emmanuel-R8/negative-vibes";
-  inputs.nixpkgs.follows = "nixpkgs";
-};
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    negative-vibes = {
+      url = "github:Emmanuel-R8/negative-vibes";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
 
-# in homeManagerConfiguration
-modules = [
-  inputs.negative-vibes.homeModules.default
-  { programs.negative-vibes.enable = true; }
-];
+  outputs = { nixpkgs, home-manager, negative-vibes, ... }: {
+    homeConfigurations.you = home-manager.lib.homeManagerConfiguration {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      modules = [
+        ./home.nix
+        negative-vibes.homeModules.default
+        { programs.negative-vibes.enable = true; }
+      ];
+    };
+  };
+}
 ```
 
-There is also `overlays.default`, which adds `pkgs.negative-vibes`, and `nix develop` for a shell
-with the build dependencies. The scanner driver is part of the system: on NixOS, set
-`hardware.sane.enable = true;` and put your user in the `scanner` group.
+| Option | Default | What |
+|---|---|---|
+| `programs.negative-vibes.enable` | `false` | Install the app |
+| `programs.negative-vibes.package` | built from this flake with your nixpkgs | Use another build |
+| `programs.negative-vibes.help` | `true` | Also install Yelp, which shows the help (F1) |
+
+To get a newer version, run `nix flake update negative-vibes` and switch again.
+
+**Overlay.** `overlays.default` adds `pkgs.negative-vibes`.
+
+**The scanner driver** is part of the system, not of this package. On NixOS:
+
+```nix
+hardware.sane.enable = true;
+users.users.you.extraGroups = [ "scanner" ];
+```
+
+The newer OpticFilm 8200i (USB `07b3:1825`) also needs the
+[dedicated backend](https://github.com/cschalle/OpticFilm8200i-sane), packaged and listed in
+`hardware.sane.extraBackends`. This flake does not provide it.
+
+**Development.** `nix develop` opens a shell with Rust and every library the app needs; then
+`cargo run --bin negative-vibes` and `cargo test --workspace`.
 
 ## Building
 
@@ -198,7 +295,14 @@ than the Google Cloud project's test users has to pass Google's app verification
 ## Command line
 
 `nv-cli` shares the scanning and processing code with the app: `scan`, `probe`, `render`,
-`calibrate` and `profiles`. Run `cargo run -p nv-cli -- --help`.
+`calibrate`, `profiles` and `film-colour`. Run `cargo run -p nv-cli -- --help`.
+
+`film-colour` measures a Kodachrome film from a roll's scans and prints the options to give `render`.
+`--auto` also fits the curve:
+
+```sh
+nv-cli film-colour --auto "My roll.nvroll/raw/"frame-??.tif
+```
 
 ## Calibrating the scanner (IT8)
 
