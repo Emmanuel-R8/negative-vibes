@@ -73,6 +73,15 @@ fn folder_safe(name: &str) -> String {
     if s.is_empty() { tr("Roll").into() } else { s }
 }
 
+/// Where exports go when no folder was chosen: the roll's own `exported` folder, or
+/// `~/Pictures/Scans/<roll>` with no roll open. Made when the first picture is written.
+fn default_export_dir(roll_root: Option<&std::path::Path>, roll_name: &str) -> std::path::PathBuf {
+    match roll_root {
+        Some(root) => root.join(nv_export::settings::ROLL_EXPORT_FOLDER),
+        None => glib::user_special_dir(glib::UserDirectory::Pictures).unwrap_or_else(glib::home_dir).join("Scans").join(folder_safe(roll_name)),
+    }
+}
+
 impl Window {
     pub(super) fn exports_active(&self) -> bool {
         self.imp().export_jobs.borrow().iter().any(|job| {
@@ -208,12 +217,12 @@ impl Window {
         self.imp().roll.borrow().as_ref().map(|r| r.name.clone()).unwrap_or_else(|| tr("Roll").into())
     }
 
-    /// Where exports go: the chosen folder, else `~/Pictures/Scans/<roll>`.
+    /// Where exports go: the chosen folder, else the roll's default folder.
     pub(super) fn export_folder(&self, settings: &ExportSettings) -> std::path::PathBuf {
-        settings
-            .folder
-            .clone()
-            .unwrap_or_else(|| glib::user_special_dir(glib::UserDirectory::Pictures).unwrap_or_else(glib::home_dir).join("Scans").join(folder_safe(&self.roll_name())))
+        match &settings.folder {
+            Some(folder) => folder.clone(),
+            None => default_export_dir(self.imp().roll_root.borrow().as_deref(), &self.roll_name()),
+        }
     }
 
     /// The file name (no extension) `frame` would be exported under.
@@ -250,9 +259,18 @@ impl Window {
             resolution_dpi: scan.map(|s| s.resolution_dpi),
             scan_date: scan.map(|s| s.scanned_at.clone()).unwrap_or_default(),
             film_profile: {
-                // A generic profile says nothing about the film.
-                let p = self.effective_params(idx).profile;
-                if p.vendor == "Generic" { String::new() } else { format!("{} {}", p.vendor, p.name) }
+                // A Kodachrome slide uses no film profile, so one left from a negative is not its film,
+                // and a generic profile says nothing about the film. The person's own film name is
+                // used before this (see XMP and DNG).
+                let params = self.effective_params(idx);
+                let p = params.profile;
+                if params.image_type == nv_process::params::ImageType::Kodachrome {
+                    "Kodachrome".to_owned()
+                } else if p.vendor != "Generic" {
+                    format!("{} {}", p.vendor, p.name)
+                } else {
+                    String::new()
+                }
             },
         };
         if meta.film_stock.trim().is_empty() {
@@ -700,5 +718,27 @@ impl Window {
         btn.set_tooltip_text(Some(&if active > 0 { tr_format!("{active} export(s) in progress", active = active) } else { tr("Exports").to_owned() }));
         super::chrome::label_icon_buttons(btn.upcast_ref());
         super::chrome::label_icon_buttons(list.upcast_ref());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_folder_is_the_exported_folder_in_the_roll() {
+        let root = std::path::Path::new("/work/Estiu.nvroll");
+        assert_eq!(default_export_dir(Some(root), "Estiu"), root.join("exported"));
+        // The path is worked out from the roll each time, so a roll that is moved or renamed
+        // is followed; nothing stored it.
+        let moved = std::path::Path::new("/elsewhere/Festa.nvroll");
+        assert_eq!(default_export_dir(Some(moved), "Festa"), moved.join("exported"));
+    }
+
+    #[test]
+    fn without_a_roll_the_old_scans_folder_is_used() {
+        let dir = default_export_dir(None, "Estiu");
+        assert!(dir.ends_with(std::path::Path::new("Scans").join("Estiu")), "{}", dir.display());
+        assert_eq!(default_export_dir(None, "a/b"), default_export_dir(None, "a_b"), "the name is made safe for a folder");
     }
 }

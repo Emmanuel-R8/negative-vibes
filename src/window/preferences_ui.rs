@@ -205,7 +205,7 @@ impl Window {
 
         // ── Output ───────────────────────────────────────────────────────────
         let output = adw::PreferencesPage::builder().title(tr("Output")).icon_name("document-save-symbolic").build();
-        let files = group(tr("Files"), tr("What a new roll starts with"));
+        let files = group(tr("Files"), tr("What every new roll starts with. For one roll only, use Export instead."));
         let formats = [ExportFormat::Tiff, ExportFormat::Jpeg, ExportFormat::Png, ExportFormat::Dng];
         let fi = formats.iter().position(|f| *f == prefs.export.format).unwrap_or(0);
         files.add(&combo(tr("Format"), "", &["TIFF", "JPEG", "PNG", tr("DNG (the raw scan)")].map(String::from), fi, &save, move |p, i| p.export.format = formats[i.min(3)]));
@@ -222,11 +222,26 @@ impl Window {
                 }
             });
         }
+        // A name typed for one roll must not stay the start of every later roll: this puts back the built-in.
+        let template_default = gtk::Button::builder().label(tr("Default")).valign(gtk::Align::Center).css_classes(["flat"]).build();
+        template.add_suffix(&template_default);
+        {
+            let (save, template) = (save.clone(), template.clone());
+            template_default.connect_clicked(move |_| {
+                let default = nv_export::ExportSettings::default().template;
+                save(&|p| p.export.template = default.clone());
+                template.set_text(&default);
+            });
+        }
         files.add(&template);
         let folder_row = adw::ActionRow::builder()
             .title(tr("Folder"))
             .subtitle(
-                prefs.export.folder.as_ref().map_or(tr("~/Pictures/Scans/&lt;roll&gt; (default)").to_owned(), |f| glib::markup_escape_text(&f.display().to_string()).to_string()),
+                prefs
+                    .export
+                    .folder
+                    .as_ref()
+                    .map_or(tr("“exported” in the roll's folder (default)").to_owned(), |f| glib::markup_escape_text(&f.display().to_string()).to_string()),
             )
             .build();
         let choose = gtk::Button::builder().label(tr("Choose…")).valign(gtk::Align::Center).build();
@@ -247,7 +262,7 @@ impl Window {
             let (save_d, folder_d) = (save.clone(), folder_row.clone());
             default_btn.connect_clicked(move |_| {
                 save_d(&|p| p.export.folder = None);
-                folder_d.set_subtitle(tr("~/Pictures/Scans/&lt;roll&gt; (default)"));
+                folder_d.set_subtitle(tr("“exported” in the roll's folder (default)"));
             });
         }
         files.add(&folder_row);

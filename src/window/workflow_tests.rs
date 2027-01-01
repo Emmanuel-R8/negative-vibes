@@ -211,6 +211,10 @@ fn edit_selection_during_scan_and_switch_rolls() {
     check_suggestions(&win);
     check_measure(&win);
     check_film_curve(&win);
+    check_default_export_folder(&win);
+    check_automatic_curve(&win);
+    check_kodachrome_film(&win);
+    check_name_default(&win);
     win.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -973,6 +977,138 @@ fn check_film_curve(win: &Window) {
 
 #[path = "../../tests/support/immich.rs"]
 mod mock_immich;
+
+/// Exports go to the roll's own `exported` folder unless a folder was chosen, and the
+/// folder follows the roll to its new place.
+fn check_default_export_folder(win: &Window) {
+    let imp = win.imp();
+    let root = imp.roll_root.borrow().clone().unwrap();
+    let default = root.join(nv_export::settings::ROLL_EXPORT_FOLDER);
+    imp.roll.borrow_mut().as_mut().unwrap().settings.export.folder = None;
+    assert_eq!(win.export_folder(&win.export_settings()), default);
+    let first = imp.export_jobs.borrow().len();
+    win.queue_export(&[1]);
+    wait_for(|| !win.exports_active());
+    let super::export::JobState::Done(photo) = imp.export_jobs.borrow()[first].state.clone() else { panic!("not written") };
+    assert!(photo.starts_with(&default) && photo.is_file(), "{}", photo.display());
+
+    let chosen = root.join("chosen");
+    imp.roll.borrow_mut().as_mut().unwrap().settings.export.folder = Some(chosen.clone());
+    assert_eq!(win.export_folder(&win.export_settings()), chosen, "a chosen folder wins");
+    imp.roll.borrow_mut().as_mut().unwrap().settings.export.folder = None;
+
+    let parent = root.parent().unwrap().to_path_buf();
+    assert!(win.create_named_roll(&parent, "Pasta", false));
+    let moved = imp.roll_root.borrow().clone().unwrap();
+    assert_eq!(win.export_folder(&win.export_settings()), moved.join(nv_export::settings::ROLL_EXPORT_FOLDER), "the next roll's own folder");
+    assert_ne!(moved, root);
+}
+
+/// A Kodachrome roll with no film named is "Kodachrome" in the files; a film the
+/// person names wins; other image types are unchanged.
+fn check_kodachrome_film(win: &Window) {
+    use nv_process::ImageType;
+    let imp = win.imp();
+    let parent = imp.roll_root.borrow().clone().unwrap().parent().unwrap().to_path_buf();
+    assert!(win.create_named_roll(&parent, "Diapositives", false));
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.image_type = Some(ImageType::Kodachrome);
+    let settings = win.export_settings();
+    let xmp = |win: &Window| {
+        let (meta, info) = win.frame_metadata(1, &settings);
+        (info.film_profile.clone(), String::from_utf8(nv_export::metadata::xmp_packet(&meta, &info)).unwrap())
+    };
+    let (film, packet) = xmp(win);
+    assert_eq!(film, "Kodachrome");
+    assert!(packet.contains("<nv:FilmStock>Kodachrome</nv:FilmStock>"), "{packet}");
+
+    imp.roll.borrow_mut().as_mut().unwrap().film_stock = Some("Kodak Ektachrome E100".into());
+    let (_, packet) = xmp(win);
+    assert!(packet.contains("<nv:FilmStock>Kodak Ektachrome E100</nv:FilmStock>") && !packet.contains("<nv:FilmStock>Kodachrome"), "{packet}");
+
+    imp.roll.borrow_mut().as_mut().unwrap().film_stock = None;
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.image_type = Some(ImageType::ColourNegative);
+    assert_ne!(xmp(win).0, "Kodachrome", "only Kodachrome gets the name");
+}
+
+/// Preferences' File Name Default button puts back the built-in name and saves it.
+fn check_name_default(win: &Window) {
+    let imp = win.imp();
+    let dialog = show_dialog(win, "preferences");
+    set_field(&dialog, "File Name", "honeymoon-{frame}");
+    assert_eq!(imp.prefs.borrow().export.template, "honeymoon-{frame}");
+    let row = find::<adw::EntryRow>(&dialog, &|r: &adw::EntryRow| r.title() == tr("File Name")).unwrap();
+    find::<gtk::Button>(&row, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Default"))).expect("a Default button").emit_clicked();
+    let built_in = nv_export::ExportSettings::default().template;
+    assert_eq!((row.text().as_str(), imp.prefs.borrow().export.template.as_str()), (built_in.as_str(), built_in.as_str()));
+    dialog.close();
+}
+
+/// Automatic on slides whose commonest colours follow the curve: the verdict offers the curve,
+/// the toggle and Apply are on, Apply writes the curve and the shares to the roll, and undo
+/// takes them back.
+fn check_automatic_curve(win: &Window) {
+    use nv_process::film_modes::ModeVerdict;
+    use nv_process::{ImageType, film_colour::FilmCurve};
+    let imp = win.imp();
+    let parent = imp.roll_root.borrow().clone().unwrap().parent().unwrap().to_path_buf();
+    let work = std::env::temp_dir().join(format!("nv-auto-{}", glib::uuid_string_random()));
+    std::fs::create_dir_all(&work).unwrap();
+    let files: Vec<std::path::PathBuf> = (0..5)
+        .map(|k| {
+            let path = work.join(format!("auto-{k}.pnm"));
+            write_auto_slide(&path);
+            path
+        })
+        .collect();
+    assert!(win.create_named_roll(&parent, "Automatica", false));
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.image_type = Some(ImageType::Kodachrome);
+    win.import_raw_files(files);
+    wait_for(|| !imp.busy.get() && win.has_image() && imp.thumbs.borrow().len() == 5);
+    let roll_curve = || imp.roll.borrow().as_ref().unwrap().settings.process.film_curve;
+    let roll_density = || imp.roll.borrow().as_ref().unwrap().settings.process.film_density;
+    assert_eq!(roll_curve(), None);
+
+    let dialog = show_dialog(win, "film-curve");
+    let ui = super::film_curve_ui::open_state(win).expect("the window's state");
+    wait_for(|| ui.shown_id().is_some());
+    let auto = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Automatic"))).unwrap();
+    wait_for(|| auto.is_sensitive());
+    let toggle = find::<gtk::ToggleButton>(&dialog, &|t: &gtk::ToggleButton| t.label().as_deref() == Some(tr("Show Corrected With the Fit"))).unwrap();
+    auto.emit_clicked();
+    wait_for(|| ui.auto_verdict().is_some());
+    let verdict = ui.auto_verdict().unwrap();
+    assert!(matches!(verdict, ModeVerdict::Unsure | ModeVerdict::Good), "the slides should offer the curve: {verdict:?}");
+    assert!(toggle.is_active(), "the toggle is on");
+    let apply = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Apply"))).unwrap();
+    assert!(apply.is_sensitive(), "Apply is on");
+    apply.emit_clicked();
+    wait_for(|| !dialog.is_visible());
+    let curve: FilmCurve = roll_curve().expect("the curve is on the roll");
+    assert!((curve.blue[0] - 0.6).abs() < 0.03 && (curve.blue[1] - 0.15).abs() < 0.03, "{curve:?}");
+    let density = roll_density().expect("the shares are on the roll");
+    assert!((density[0] - 0.885).abs() < 0.02, "{density:?}");
+    win.do_undo();
+    assert_eq!((roll_curve(), roll_density()), (None, None), "undo takes the curve and the shares back");
+    std::fs::remove_dir_all(work).unwrap();
+}
+
+/// Writes a slide whose ground and six patches all lie on the curve that Automatic should find.
+fn write_auto_slide(path: &std::path::Path) {
+    const SIDE: usize = 160;
+    const PATCHES: [(usize, usize, f32); 6] = [(30, 30, 0.3), (90, 30, 0.6), (140, 30, 1.2), (30, 110, 1.5), (90, 110, 1.7), (140, 110, 0.45)];
+    const GROUND: f32 = 0.9;
+    let mut bytes = format!("P6\n{SIDE} {SIDE}\n65535\n").into_bytes();
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let g = PATCHES.iter().find(|(cx, cy, _)| x.abs_diff(*cx) < 10 && y.abs_diff(*cy) < 10).map_or(GROUND, |p| p.2);
+            let px = [10f32.powf(-0.885 * g), 10f32.powf(-g), 10f32.powf(-(0.6 * g + 0.15 * g * g))];
+            for v in px {
+                bytes.extend_from_slice(&((v * 65535.0).round() as u16).to_be_bytes());
+            }
+        }
+    }
+    std::fs::write(path, bytes).unwrap();
+}
 
 fn find<T: IsA<gtk::Widget>>(root: &impl IsA<gtk::Widget>, predicate: &impl Fn(&T) -> bool) -> Option<T> {
     let widget = root.upcast_ref::<gtk::Widget>();

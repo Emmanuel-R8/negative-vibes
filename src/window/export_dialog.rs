@@ -122,7 +122,8 @@ impl Window {
         let folder: Rc<RefCell<Option<std::path::PathBuf>>> = Rc::new(RefCell::new(current.folder.clone()));
         let folder_row = adw::ActionRow::builder().title(tr("Folder")).build();
         let choose = gtk::Button::builder().label(tr("Choose…")).valign(gtk::Align::Center).build();
-        let default_btn = gtk::Button::builder().label(tr("Default")).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(tr("Use ~/Pictures/Scans/<roll>")).build();
+        let default_btn =
+            gtk::Button::builder().label(tr("Default")).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(tr("Use the “exported” folder in the roll")).build();
         folder_row.add_suffix(&default_btn);
         folder_row.add_suffix(&choose);
 

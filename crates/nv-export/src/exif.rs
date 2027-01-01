@@ -1,7 +1,8 @@
-//! A small EXIF block for JPEG and PNG files: when the photograph was taken,
-//! and a description. Photo services (Google Photos among them) place a
-//! picture on their timeline by `DateTimeOriginal`; without it a scan of a
-//! 1987 holiday lands on the day it was scanned.
+//! A small EXIF block for JPEG and PNG files, and the same tags in TIFF files:
+//! when the photograph was taken, a description, who made it and its
+//! copyright. Photo services (Google Photos among them) place a picture on
+//! their timeline by `DateTimeOriginal`; without it a scan of a 1987 holiday
+//! lands on the day it was scanned.
 
 use crate::dng::exif_date;
 use crate::metadata::Metadata;
@@ -18,23 +19,23 @@ const RATIONAL: u16 = 5;
 const UNDEFINED: u16 = 7;
 const LONG: u16 = 4;
 
-struct Entry {
-    tag: u16,
-    typ: u16,
-    count: u32,
-    data: Vec<u8>,
+pub(crate) struct Entry {
+    pub(crate) tag: u16,
+    pub(crate) typ: u16,
+    pub(crate) count: u32,
+    pub(crate) data: Vec<u8>,
 }
 
 fn ascii(tag: u16, s: &str) -> Entry {
-    // EXIF ASCII is 7-bit and NUL-terminated; keep what fits.
-    let mut data: Vec<u8> = s.chars().map(|c| if c.is_ascii() && c != '\0' { c as u8 } else { b'?' }).collect();
+    // Text is UTF-8, as the DNG writer already has it; NUL-terminated.
+    let mut data: Vec<u8> = s.chars().filter(|&c| c != '\0').collect::<String>().into_bytes();
     data.push(0);
     Entry { tag, typ: ASCII, count: data.len() as u32, data }
 }
 
 /// Lay out one IFD at `at` (an offset from the start of the TIFF header). Returns the bytes of the
 /// IFD followed by its out-of-line values. Entries must be in tag order.
-fn ifd(entries: &[Entry], at: u32) -> Vec<u8> {
+pub(crate) fn ifd(entries: &[Entry], at: u32) -> Vec<u8> {
     let table = 2 + entries.len() as u32 * 12 + 4;
     let mut head = Vec::new();
     let mut values = Vec::new();
@@ -60,38 +61,38 @@ fn ifd(entries: &[Entry], at: u32) -> Vec<u8> {
     head
 }
 
-fn gps_ifd([lat, lon]: [f64; 2], at: u32) -> Vec<u8> {
+fn gps_entries([lat, lon]: [f64; 2]) -> Vec<Entry> {
     let coordinate = |tag, v: f64| {
         let ticks = (v.abs() * 3600.0 * 10000.0).round() as u32;
         let values = [ticks / 36_000_000, 1, ticks / 600_000 % 60, 1, ticks % 600_000, 10_000];
         Entry { tag, typ: RATIONAL, count: 3, data: values.iter().flat_map(|n| n.to_le_bytes()).collect() }
     };
-    ifd(
-        &[
-            Entry { tag: 0, typ: 1, count: 4, data: vec![2, 3, 0, 0] },
-            ascii(1, if lat < 0.0 { "S" } else { "N" }),
-            coordinate(2, lat),
-            ascii(3, if lon < 0.0 { "W" } else { "E" }),
-            coordinate(4, lon),
-        ],
-        at,
-    )
+    vec![
+        Entry { tag: 0, typ: 1, count: 4, data: vec![2, 3, 0, 0] },
+        ascii(1, if lat < 0.0 { "S" } else { "N" }),
+        coordinate(2, lat),
+        ascii(3, if lon < 0.0 { "W" } else { "E" }),
+        coordinate(4, lon),
+    ]
 }
 
-/// The EXIF data to embed (the TIFF structure, without the `Exif\0\0` that a
-/// JPEG segment puts in front), or `None` when there is nothing worth saying.
-pub fn exif_block(meta: &Metadata) -> Option<Vec<u8>> {
+/// The tags of a picture's EXIF data, before they are laid out: IFD0 without the pointers to
+/// the sub-directories, the Exif directory, and the GPS directory when there are coordinates.
+/// Each list is in tag order. TIFF files carry the same tags in their own directories.
+pub(crate) struct ExifTags {
+    pub(crate) ifd0: Vec<Entry>,
+    pub(crate) exif: Vec<Entry>,
+    pub(crate) gps: Option<Vec<Entry>>,
+}
+
+/// The EXIF tags for `meta`, or `None` when there is nothing worth saying.
+pub(crate) fn exif_tags(meta: &Metadata) -> Option<ExifTags> {
     let meta = meta.for_export();
     let gps = meta.coordinates();
     let date = exif_date_loose(&meta.date_taken);
     let description = [meta.title.trim(), meta.caption.trim()].into_iter().find(|s| !s.is_empty());
-    if date.is_none() && description.is_none() && gps.is_none() && meta.scanner.is_empty() {
+    if date.is_none() && description.is_none() && gps.is_none() && meta.scanner.is_empty() && meta.creator.is_empty() && meta.copyright.is_empty() {
         return None;
-    }
-    let mut exif = vec![Entry { tag: 0x9000, typ: UNDEFINED, count: 4, data: b"0230".to_vec() }];
-    if let Some(d) = &date {
-        exif.push(ascii(0x9003, d)); // DateTimeOriginal
-        exif.push(ascii(0x9004, d)); // DateTimeDigitized: Google reads the one it finds first
     }
     let mut ifd0 = Vec::new();
     if let Some(text) = description {
@@ -100,6 +101,25 @@ pub fn exif_block(meta: &Metadata) -> Option<Vec<u8>> {
     if !meta.scanner.is_empty() {
         ifd0.push(ascii(0x0110, &meta.scanner));
     }
+    if !meta.creator.is_empty() {
+        ifd0.push(ascii(0x013B, &meta.creator)); // Artist
+    }
+    if !meta.copyright.is_empty() {
+        ifd0.push(ascii(0x8298, &meta.copyright)); // Copyright
+    }
+    let mut exif = vec![Entry { tag: 0x9000, typ: UNDEFINED, count: 4, data: b"0230".to_vec() }];
+    if let Some(d) = &date {
+        exif.push(ascii(0x9003, d)); // DateTimeOriginal
+        exif.push(ascii(0x9004, d)); // DateTimeDigitized: Google reads the one it finds first
+    }
+    Some(ExifTags { ifd0, exif, gps: gps.map(gps_entries) })
+}
+
+/// The EXIF data to embed (the TIFF structure, without the `Exif\0\0` that a
+/// JPEG segment puts in front), or `None` when there is nothing worth saying.
+pub fn exif_block(meta: &Metadata) -> Option<Vec<u8>> {
+    let ExifTags { mut ifd0, exif, gps } = exif_tags(meta)?;
+    // The sub-directory pointers come last: their tags are the highest.
     let exif_pointer = ifd0.len();
     ifd0.push(Entry { tag: 0x8769, typ: LONG, count: 1, data: vec![0; 4] });
     if gps.is_some() {
@@ -125,7 +145,7 @@ pub fn exif_block(meta: &Metadata) -> Option<Vec<u8>> {
     debug_assert_eq!(out.len() as u32, exif_at);
     out.extend(exif_bytes);
     if let Some(coords) = gps {
-        out.extend(gps_ifd(coords, gps_at));
+        out.extend(ifd(&coords, gps_at));
     }
     Some(out)
 }
@@ -201,12 +221,25 @@ mod tests {
     }
 
     #[test]
-    fn a_date_alone_works_and_odd_text_is_kept_ascii() {
+    fn a_date_alone_works_and_accents_are_written_as_utf8() {
         assert!(exif_block(&Metadata { date_taken: "1999".into(), ..Default::default() }).is_none());
         let b = exif_block(&Metadata { date_taken: "1999-02-14".into(), ..Default::default() }).unwrap();
         let ifd0 = u32_at(&b, 4) as usize;
         assert!(find(&b, ifd0, 0x010E).is_none());
         let b = exif_block(&Metadata { title: "Café".into(), ..Default::default() }).unwrap();
-        assert_eq!(find(&b, u32_at(&b, 4) as usize, 0x010E).unwrap(), b"Caf?\0");
+        assert_eq!(find(&b, u32_at(&b, 4) as usize, 0x010E).unwrap(), "Café\0".as_bytes());
+    }
+
+    #[test]
+    fn artist_and_copyright_join_the_block_in_tag_order() {
+        let m = Metadata { creator: "Jo Lindqvist".into(), copyright: "© 1987 Jo".into(), scanner: "OpticFilm".into(), ..Default::default() };
+        let b = exif_block(&m).unwrap();
+        let ifd0 = u32_at(&b, 4) as usize;
+        assert_eq!(find(&b, ifd0, 0x013B).unwrap(), b"Jo Lindqvist\0");
+        assert_eq!(find(&b, ifd0, 0x8298).unwrap(), "© 1987 Jo\0".as_bytes());
+        let n = u16_at(&b, ifd0) as usize;
+        let tags: Vec<u16> = (0..n).map(|i| u16_at(&b, ifd0 + 2 + 12 * i)).collect();
+        assert!(tags.windows(2).all(|w| w[0] < w[1]), "{tags:x?}");
+        assert!(exif_block(&Metadata { creator: "Jo".into(), ..Default::default() }).is_some(), "a name alone is worth a block");
     }
 }

@@ -442,8 +442,9 @@ type Bands<'a> = &'a mut dyn FnMut(&mut dyn FnMut(Samples, usize) -> Result<(), 
 
 fn write_tiff<W: Write + Seek>(out: W, s: &ExportSettings, w: usize, h: usize, profile: Option<&[u8]>, xmp: Option<&[u8]>, bands: Bands) -> Result<(), ExportError> {
     let channels = if s.grey { 1 } else { 3 };
-    let mut tiff =
-        TiffWriter::new(out, w as u32, h as u32, channels, s.bit_depth as u16, s.compression, TIFF_STRIP_ROWS, profile.map(<[u8]>::to_vec))?.with_xmp(xmp.map(<[u8]>::to_vec));
+    let mut tiff = TiffWriter::new(out, w as u32, h as u32, channels, s.bit_depth as u16, s.compression, TIFF_STRIP_ROWS, profile.map(<[u8]>::to_vec))?
+        .with_xmp(xmp.map(<[u8]>::to_vec))
+        .with_exif(exif_tags_for(s));
     bands(&mut |samples, rows| {
         match samples {
             Samples::U8(v) => tiff.write_rows_u8(rows as u32, &v)?,
@@ -530,6 +531,14 @@ fn exif_for(s: &ExportSettings) -> Option<Vec<u8>> {
         return None;
     }
     crate::exif::exif_block(&s.metadata.cleaned())
+}
+
+/// The same tags for a TIFF, which lays them out in its own directories.
+pub(crate) fn exif_tags_for(s: &ExportSettings) -> Option<crate::exif::ExifTags> {
+    if !s.embed_metadata {
+        return None;
+    }
+    crate::exif::exif_tags(&s.metadata.cleaned())
 }
 
 // ── Raw ───────────────────────────────────────────────────────────────────────

@@ -457,12 +457,15 @@ Roll 2026-10-06 21-04-12.nvroll/
 ├─ history.json           undo history, the last 30 steps per frame
 ├─ session.json           where the person was: selection, view, zoom, page, closed suggestions
 ├─ exports.json           what was exported, where
+├─ exported/              the exports, unless another folder was chosen (made when first needed)
 └─ google-photos.json     the roll's album (only if uploaded)
 ```
 
 New rolls are made in `~/Pictures/Negative Vibes/` (the Pictures folder of the user), named from
-the date and time; **Open Roll…** opens one from anywhere. Exports go to the output folder from
-the preferences (default `~/Pictures/Scans/<roll>`), not into the roll. Rolls save themselves
+the date and time; **Open Roll…** opens one from anywhere. Exports go to the `exported` folder in
+the roll by default. A folder chosen in the preferences or the export dialog wins; the default is
+never stored, so it follows the roll when the roll moves. With no roll open, exports go to
+`~/Pictures/Scans/<roll>`. Deleting a roll's folder deletes its exports too. Rolls save themselves
 (§6.4).
 
 **A saved roll keeps its look.** The same roll must show the same picture in any later version, so

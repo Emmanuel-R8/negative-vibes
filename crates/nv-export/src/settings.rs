@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::colour::ColourSpace;
 
+/// The folder inside a roll's folder where its exports go by default. It is a name on disk, so
+/// it is not translated.
+pub const ROLL_EXPORT_FOLDER: &str = "exported";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ExportFormat {
@@ -159,7 +163,9 @@ pub struct ExportSettings {
     /// One grey channel instead of three (B&W film).
     pub grey: bool,
     pub embed_profile: bool,
-    /// Where files go; `None` is `~/Pictures/Scans/<roll>`.
+    /// Where files go. `None` is the [`ROLL_EXPORT_FOLDER`] inside the roll's folder, or
+    /// `~/Pictures/Scans/<roll>` when no roll is open. Never store the resolved path: it must
+    /// follow the roll when the roll moves.
     pub folder: Option<std::path::PathBuf>,
     /// See [`crate::naming`].
     pub template: String,

@@ -9,8 +9,9 @@
       <default>''</default>
       <summary>Output folder</summary>
       <description>
-        Folder where exported scans are saved. Empty string means the default
-        ~/Pictures/Scans/&lt;roll-name&gt;/ is used.
+        Folder where exported scans are saved. Empty string means the exported
+        folder in the roll's folder is used, or ~/Pictures/Scans/&lt;roll-name&gt;/
+        when no roll is open.
       </description>
     </key>
 

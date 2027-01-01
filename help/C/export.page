@@ -14,7 +14,7 @@
     <item><title><gui>Format</gui></title><p>TIFF (8 or 16 bits, with or without compression), JPEG, PNG, or DNG. A DNG is the scan itself, undeveloped, for programs such as darktable and RawTherapee to develop. It carries the frame's rotation, the film speed and the details you entered as metadata, and opens cropped to the picture; the black around it is still in the file.</p></item>
     <item><title><gui>Size</gui></title><p>The original size, a long edge in pixels, or a percentage.</p></item>
     <item><title><gui>Colour Space</gui></title><p>sRGB, or Adobe RGB for printing.</p></item>
-    <item><title><gui>Folder</gui> and <gui>File Name</gui></title><p>Where the pictures go, and what they are called.</p></item>
+    <item><title><gui>Folder</gui> and <gui>File Name</gui></title><p>Where the pictures go, and what they are called. Unless you choose a folder, the pictures go to the <file>exported</file> folder inside the roll's folder. Deleting the roll's folder deletes its exports too.</p></item>
     <item><title><gui>Send to Google Photos</gui></title><p>Adds each picture to your library once it is written. See <link xref="google-photos"/>.</p></item>
     <item><title><gui>Export After Each Scan</gui></title><p>Makes the picture as soon as a scan is saved.</p></item>
   </terms>

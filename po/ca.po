@@ -2252,8 +2252,6 @@ msgstr "Fes servir aquesta base a tot el rodet"
 msgid "Use {}"
 msgstr "Fes servir {}"
 
-msgid "Use ~/Pictures/Scans/<roll>"
-msgstr "Fes servir ~/Pictures/Scans/<rodet>"
 
 msgid "Used for the final scan. The preview is always quick and small."
 msgstr "Per a l’escaneig final. La vista prèvia es genera sempre a baixa resolució."
@@ -2419,9 +2417,6 @@ msgstr "{} de {} · {}"
 
 msgid "{} scans of the frame in all, lined up and merged"
 msgstr "S’alinearan i combinaran {} escaneigs per fotograma"
-
-msgid "~/Pictures/Scans/&lt;roll&gt; (default)"
-msgstr "~/Pictures/Scans/&lt;rodet&gt; (predeterminada)"
 
 msgid "This looks like uncorrected Kodachrome. Correct its colours and set the levels?"
 msgstr "Sembla Kodachrome sense corregir. Voleu corregir els colors i ajustar els nivells?"
@@ -2590,3 +2585,12 @@ msgstr "Usa la integrada"
 
 msgid "Built-in {builtin} · One value {one} · Curve {curve}"
 msgstr "Integrada {builtin} · Un valor {one} · Corba {curve}"
+
+msgid "Use the “exported” folder in the roll"
+msgstr "Fes servir la carpeta “exported” del rodet"
+
+msgid "“exported” in the roll's folder (default)"
+msgstr "“exported” a la carpeta del rodet (predeterminada)"
+
+msgid "What every new roll starts with. For one roll only, use Export instead."
+msgstr "El que tindrà cada rodet nou en començar. Per a un sol rodet, fes servir Exporta."
