@@ -1694,6 +1694,30 @@ msgstr "Restaura les preferències predeterminades"
 msgid "Restore Default Preferences?"
 msgstr "Vols restaurar les preferències predeterminades?"
 
+msgid "Measure how far the film has faded and set this from it"
+msgstr "Mesura com s'ha esvaït la pel·lícula i ajusta aquest valor"
+
+msgid "Automatic: the usual amount for negatives"
+msgstr "Automàtic: la quantitat habitual per a negatius"
+
+msgid "Automatic: not used for this film"
+msgstr "Automàtic: no s'usa amb aquesta pel·lícula"
+
+msgid "Automatic: measuring the slides…"
+msgstr "Automàtic: s'estan mesurant les diapositives…"
+
+msgid "Automatic: {n} of the {needed} scanned slides needed to measure fading"
+msgstr "Automàtic: {n} de les {needed} diapositives escanejades necessàries per mesurar la pèrdua de color"
+
+msgid "Automatic: could not tell whether the film has faded"
+msgstr "Automàtic: no s'ha pogut saber si la pel·lícula s'ha esvaït"
+
+msgid "Automatic: no fading found in {n} slides"
+msgstr "Automàtic: no s'ha trobat pèrdua de color en {n} diapositives"
+
+msgid "Automatic: about {p}% of the colour has faded"
+msgstr "Automàtic: s'ha perdut prop del {p} % del color"
+
 msgid "Restore Faded Colour"
 msgstr "Recupera els colors esvaïts"
 

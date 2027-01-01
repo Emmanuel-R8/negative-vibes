@@ -107,6 +107,10 @@ pub struct RollSettings {
     #[serde(default)]
     pub long_exposure: Option<f32>,
     pub image_type: Option<ImageType>,
+    /// Restore Faded Colour follows the film type and what the slides say, while
+    /// `process.acr` is not set. Rolls from before this existed keep the amount they had.
+    #[serde(default)]
+    pub restore_auto: bool,
     /// Processing defaults for every frame of the roll (conversion, tone,
     /// and what roll analysis fixed).
     #[serde(default)]
@@ -201,6 +205,10 @@ pub struct RawRef {
     pub has_ir: bool,
     pub width_px: u32,
     pub height_px: u32,
+    /// Green density of the darkest part of the scan, which tells how far a Kodachrome has faded.
+    /// Zero when there was nothing to read, absent when not looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub black: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -296,6 +304,7 @@ mod tests {
             has_ir: false,
             width_px: 1,
             height_px: 1,
+            black: None,
         });
         roll.frame_mut(4).unwrap().preview = Some("p.tif".into());
         assert_eq!(roll.frames_to_scan(), [1, 4]);

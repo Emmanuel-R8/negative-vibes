@@ -197,6 +197,7 @@ impl Window {
             if let Some(profile) = prefs.scanner_profile.as_deref().and_then(|n| nv_calibrate::load_profile(n).ok()) {
                 settings.process.input = Some(profile);
             }
+            settings.restore_auto = true;
             settings.process.look = Some(nv_process::params::LOOK_VERSION);
             if self.imp().roll.borrow().is_none()
                 && let Some(params) = self.imp().proc_params.borrow().as_ref()
@@ -261,6 +262,7 @@ impl Window {
         let mut params = settings::base_params();
         if let Some(roll) = imp.roll.borrow().as_ref() {
             roll.settings.process.apply_to(&mut params);
+            super::fade_ui::apply(roll, None, &mut params);
         }
         self.sync_widgets(&params);
         imp.proc_params.replace(Some(params));
@@ -270,6 +272,7 @@ impl Window {
         // the roll has not been changed by the person yet, and remember the roll as the last one.
         self.cancel_view_save();
         self.save_window_session();
+        self.measure_fading();
     }
 
     pub(super) fn open_roll_dialog(&self) {

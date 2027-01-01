@@ -100,6 +100,11 @@ const BLACK_MIN_GREEN: f32 = 2.3;
 /// of the densest 1% of the picture's usable pixels, the same interior and
 /// clipping as [`measure_slide`]. `None` when the black is too light.
 pub fn measure_black(proxy: &Proxy, region: Option<[f32; 4]>) -> Option<[f32; 3]> {
+    densest(proxy, region).filter(|k| k[1] >= BLACK_MIN_GREEN)
+}
+
+/// [`measure_black`], however light it is.
+pub fn densest(proxy: &Proxy, region: Option<[f32; 4]>) -> Option<[f32; 3]> {
     let (w, h) = (proxy.width, proxy.height);
     if proxy.pixels.len() != w * h * 3 {
         return None;
@@ -126,11 +131,10 @@ pub fn measure_black(proxy: &Proxy, region: Option<[f32; 4]>) -> Option<[f32; 3]
     usable.sort_by(|a, b| b.0.total_cmp(&a.0));
     let keep = (usable.len() / BLACK_SHARE).max(KEEP_MIN);
     let kept = &usable[..keep];
-    let black: [f32; 3] = std::array::from_fn(|c| {
+    Some(std::array::from_fn(|c| {
         let mut v: Vec<f32> = kept.iter().map(|(_, d)| d[c]).collect();
         median(&mut v)
-    });
-    (black[1] >= BLACK_MIN_GREEN).then_some(black)
+    }))
 }
 
 /// The film's black from several slides: the per-channel median. `None` for

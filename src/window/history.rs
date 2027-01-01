@@ -73,7 +73,16 @@ impl History {
     /// Make `params` current for a frame being shown. A change of only the
     /// roll's film colour is the roll's, not the frame's: it updates the
     /// current step in place and is not recorded as a frame edit.
+    ///
+    /// The same goes for Restore Faded Colour, which a measurement may have moved since: the steps
+    /// that had the old amount take the new one, so that an undo does not bring it back.
     pub fn ensure_current_for_frame(&mut self, params: &ProcessParams) {
+        let (t, to) = (params.image_type, params.colour.acr);
+        if let Some(from) = self.current().filter(|c| c.image_type == t).map(|c| c.colour.acr).filter(|a| *a != to) {
+            for s in self.steps.iter_mut().filter(|s| s.params.image_type == t && s.params.colour.acr == from) {
+                s.params.colour.acr = to;
+            }
+        }
         let roll_only = self.current().is_some_and(|cur| {
             let mut same = cur.clone();
             same.conversion.film_density = params.conversion.film_density;
@@ -160,6 +169,14 @@ mod tests {
         h.ensure_current_for_frame(&changed);
         assert_eq!(h.current(), Some(&changed));
         assert!(h.undo().is_none(), "the film colour change was recorded as a step");
+        // Nor is a new amount of Restore Faded Colour, and the steps before it follow.
+        let mut h2 = History::new(p(0.0), Scope::Roll);
+        h2.push(p(2.0), Scope::Frame);
+        let mut measured = p(2.0);
+        measured.colour.acr = 15.0;
+        h2.ensure_current_for_frame(&measured);
+        assert_eq!(h2.undo().map(|(x, _)| (x.conversion.exposure, x.colour.acr)), Some((0.0, 15.0)));
+        assert!(h2.undo().is_none());
         // Any other change is still recorded, as a frame edit.
         let mut other = changed.clone();
         other.conversion.exposure = 1.0;

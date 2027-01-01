@@ -1694,6 +1694,30 @@ msgstr "Restaurar preferencias predeterminadas"
 msgid "Restore Default Preferences?"
 msgstr "¿Restaurar las preferencias predeterminadas?"
 
+msgid "Measure how far the film has faded and set this from it"
+msgstr "Mide cuánto se ha desvaído la película y ajusta este valor"
+
+msgid "Automatic: the usual amount for negatives"
+msgstr "Automático: la cantidad habitual para negativos"
+
+msgid "Automatic: not used for this film"
+msgstr "Automático: no se usa con esta película"
+
+msgid "Automatic: measuring the slides…"
+msgstr "Automático: midiendo las diapositivas…"
+
+msgid "Automatic: {n} of the {needed} scanned slides needed to measure fading"
+msgstr "Automático: {n} de las {needed} diapositivas escaneadas necesarias para medir la pérdida de color"
+
+msgid "Automatic: could not tell whether the film has faded"
+msgstr "Automático: no se pudo saber si la película se ha desvaído"
+
+msgid "Automatic: no fading found in {n} slides"
+msgstr "Automático: no se encontró pérdida de color en {n} diapositivas"
+
+msgid "Automatic: about {p}% of the colour has faded"
+msgstr "Automático: se ha perdido cerca del {p} % del color"
+
 msgid "Restore Faded Colour"
 msgstr "Recuperar colores desvaídos"
 

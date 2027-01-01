@@ -279,6 +279,7 @@ mod tests {
             has_ir: true,
             width_px: 1,
             height_px: 1,
+            black: Some(3.0),
         });
         let record = ExportRecord { frame: 1, file: String::new(), width: 1, height: 1, bytes: 1, at: String::new(), settings: Default::default(), frame_id: String::new() };
         fn names(v: &serde_json::Value, out: &mut Vec<String>) {

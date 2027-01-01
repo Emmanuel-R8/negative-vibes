@@ -247,6 +247,10 @@ pub(crate) mod imp {
         pub roll_folder: RefCell<Option<std::sync::Arc<nv_store::Folder>>>,
         /// What the open roll's folder was called earlier in this session.
         pub roll_former: RefCell<Vec<std::path::PathBuf>>,
+        /// A scan's black is being read.
+        pub fading_busy: Cell<bool>,
+        /// Scans whose black could not be read in this session.
+        pub fading_unread: RefCell<std::collections::HashSet<std::path::PathBuf>>,
         /// File the canvas currently shows, so picking another frame cut from
         /// the same preview does not reload it.
         pub displayed_file: RefCell<Option<std::path::PathBuf>>,
@@ -375,6 +379,7 @@ pub use chrome::{print_min_widths, print_wide_widgets};
 mod colour_ui;
 mod export;
 mod export_dialog;
+mod fade_ui;
 mod film_colour_ui;
 mod film_curve_ui;
 mod film_ui;
@@ -1400,6 +1405,19 @@ impl Window {
             .subtitle(tr("Percent. Revives dull colour, leaves vivid colour alone"))
             .adjustment(&gtk::Adjustment::new(0.0, 0.0, 100.0, 5.0, 20.0, 0.0))
             .build();
+        let automatic = gtk::Button::builder()
+            .label(tr("Automatic"))
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .tooltip_text(tr("Measure how far the film has faded and set this from it"))
+            .build();
+        let weak = self.downgrade();
+        automatic.connect_clicked(move |_| {
+            if let Some(win) = weak.upgrade() {
+                win.restore_automatically();
+            }
+        });
+        acr_row.add_suffix(&automatic);
         let mut names: Vec<&str> = vec![tr("In Colour")];
         names.extend(nv_process::GREY_PRESETS.iter().map(|(n, _)| tr(n)));
         let grey_row = adw::ComboRow::builder()
@@ -1642,6 +1660,7 @@ impl Window {
             let Some(win) = win_weak.upgrade().filter(|w| !w.imp().updating_ui.get()) else { return };
             win.suit_profile_to_type();
             win.on_params_changed();
+            win.measure_fading();
             win.update_dust_availability();
             win.update_scan_size();
             if !win.selection_allows_ir() {
@@ -1794,6 +1813,7 @@ impl Window {
             row.set_selected(i as u32);
             self.imp().updating_ui.set(false);
         }
+        self.suit_restore_to_type(params.image_type);
     }
 
     fn read_params_from_inspector(&self) -> Option<ProcessParams> {
@@ -2036,6 +2056,7 @@ impl Window {
         }
 
         self.imp().updating_ui.set(false);
+        self.show_fading();
     }
 
     fn commit_params(&self, params: ProcessParams) {
@@ -3008,10 +3029,12 @@ impl Window {
                     has_ir,
                     width_px: w,
                     height_px: h,
+                    black: None,
                 });
             }
         }
         self.save_roll();
+        self.measure_fading();
     }
 
     // ── Film base auto-estimation ─────────────────────────────────────────────

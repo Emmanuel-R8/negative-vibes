@@ -1048,6 +1048,27 @@ and 100 the red tulip gained 42% chroma while the concrete wall gained 82%, its 
 -8.2 to -14.9. At 40 the gain is real and the drift is bounded. Raising it further is the user's
 call, not a default.
 
+**Measured instead of assumed, for Kodachrome** (`nv-process::film_fade`, `RollSettings::restore_auto`).
+The window used to give slides the 40 as well, because it starts from the negative's defaults. On 29
+Kodachromes of 1969 that raised the median chroma of dull areas by 20 to 45 %, and of the most vivid
+colours by nothing to about 10 %. Whether it is needed can be read off the
+film's black: fading takes the same share off every density. Three rolls of 1969 nearly agree on it
+(green 3.05, 3.17 and 3.20, the median of the darkest third of the slides), and none counts as faded.
+Faded on purpose in steps of 5 %, two of them read within 5 points of the true loss all the way to 40 %.
+- *What a loss needs.* The densities of those scans were scaled down and the setting that brings the
+  unfaded picture back best was looked for: 20 for a loss of 10 %, 40 for 20 %, 60 for 30 %, 90 for 40 %.
+  So 40 is right for a film that has lost a fifth, and on an unfaded one it is as wrong as leaving a
+  15 to 20 % loss alone.
+- *What does not work.* The widest dye spread in the roll: on eight slides of Morocco it did not fall
+  when the scans were faded.
+- *The mount must stay out.* It is darker than the film and does not fade. Trimming 5 % off each side
+  let it in and hid losses; from 10 %, which is used, to 20 % the answer does not change.
+- *Limits.* The reference is itself film of 1969, so a loss the rolls share is not seen, and the films
+  differ among themselves by about 5 %, so a loss below some 10 % may be missed. It holds for an
+  8200i; scans from another scanner are not judged and get 0. The dyes are taken to fade alike; what
+  they do not is left to the film correction. Ordinary slides get 0 and negatives keep the 40, both
+  unmeasured. Rolls from before this keep their 40 until somebody presses Automatic.
+
 **What cannot be fixed here.** The foliage on that frame renders near-neutral (C\* 6, against 9.7
 for the wall beside it), and no amount of chroma scaling makes it green: scaling cannot change the
 *sign* of b\*, so vibrance drove the leaves from -3.7 to -5.9, further from green. A per-channel

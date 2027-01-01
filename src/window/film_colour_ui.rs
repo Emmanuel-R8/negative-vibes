@@ -549,7 +549,7 @@ impl Window {
         true
     }
 
-    fn reload_after_film_change(&self) {
+    pub(super) fn reload_after_film_change(&self) {
         self.load_params_for(self.selected());
         self.rebuild_frame_list();
         self.spawn_thumbnails(self.all_frame_indices());

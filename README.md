@@ -25,6 +25,8 @@ with 35 mm Kodachrome slides and an OpticFilm 8200i. To install it, use [Nix](#n
   of blue skies and coloured walls, it says so and keeps the built-in correction. It works best
   with twelve or more scanned slides. You can also click grey things yourself. The curve is used
   for full scans, not for previews.
+- **Restore Faded Colour** is automatic on new rolls. It measures fading from the film's own black
+  over five or more slides, instead of adding the same amount to every film.
 - A bar over the picture offers a correction when a slide looks as if it needs one. Nothing changes
   until you accept it.
 

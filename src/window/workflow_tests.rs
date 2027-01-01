@@ -222,6 +222,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     check_default_export_folder(&win);
     check_automatic_curve(&win);
     check_kodachrome_film(&win);
+    check_automatic_restore(&win);
     check_name_default(&win);
     win.close();
     std::fs::remove_dir_all(dir).unwrap();
@@ -1158,6 +1159,94 @@ fn check_kodachrome_film(win: &Window) {
     imp.roll.borrow_mut().as_mut().unwrap().film_stock = None;
     imp.roll.borrow_mut().as_mut().unwrap().settings.process.image_type = Some(ImageType::ColourNegative);
     assert_ne!(xmp(win).0, "Kodachrome", "only Kodachrome gets the name");
+}
+
+/// Restore Faded Colour follows the film and its measured black, gives way to a number set by
+/// hand, comes back on undo, and leaves the rolls of before alone.
+fn check_automatic_restore(win: &Window) {
+    use nv_process::ImageType;
+    let imp = win.imp();
+    let parent = imp.roll_root.borrow().clone().unwrap().parent().unwrap().to_path_buf();
+    assert!(win.create_named_roll(&parent, "Fading", false));
+    assert_eq!(win.ensure_roll_and_frame(false), Some(1));
+    let with = |f: &dyn Fn(&mut nv_store::Roll)| f(imp.roll.borrow_mut().as_mut().unwrap());
+    let row = imp.colour_rows.borrow().as_ref().unwrap().1.clone();
+    let says = || row.subtitle().unwrap().to_string();
+    let acr = |i: u32| win.effective_params(i).colour.acr;
+    let root = imp.roll_root.borrow().clone().unwrap();
+
+    // By film type.
+    for (t, amount) in [(ImageType::ColourNegative, 40.0), (ImageType::BwNegative, 0.0), (ImageType::Positive, 0.0), (ImageType::Kodachrome, 0.0)] {
+        with(&|r| r.settings.process.image_type = Some(t));
+        assert_eq!(acr(1), amount, "{t:?}");
+    }
+
+    // Five slides of a film that lost a fifth; the last one is measured from its file.
+    let scan = |name: &str, scanner: &str, black| nv_store::RawRef {
+        filename: name.into(),
+        scan: nv_store::model::ScanSettings { scanner: scanner.into(), resolution_dpi: 3600, depth: 16, channels: 3, scanned_at: String::new() },
+        has_ir: false,
+        width_px: 96,
+        height_px: 96,
+        black,
+    };
+    with(&|r| {
+        for i in 1..=5u32 {
+            if r.frame(i).is_none() {
+                r.frames.push(nv_store::Frame::new(i));
+            }
+            let f = r.frame_mut(i).unwrap();
+            f.raw = Some(scan(&format!("s{i}.ppm"), "PLUSTEK OpticFilm 8200i", (i < 5).then_some(2.5)));
+        }
+    });
+    win.load_params_for(Some(1));
+    assert_eq!((acr(1), row.value()), (0.0, 0.0), "four slides are too few");
+    let mut ppm = b"P6\n96 96\n65535\n".to_vec();
+    let value = ((10f32.powf(-2.5) * 65535.0).round() as u16).to_be_bytes();
+    (0..96 * 96 * 3).for_each(|_| ppm.extend(value));
+    std::fs::create_dir_all(root.join("raw")).unwrap();
+    std::fs::write(root.join("raw/s5.ppm"), ppm).unwrap();
+    win.measure_fading();
+    assert_eq!(says(), tr("Automatic: measuring the slides…"));
+    wait_for(|| !imp.fading_busy.get());
+    let black = imp.roll.borrow().as_ref().unwrap().frame(5).unwrap().raw.as_ref().unwrap().black;
+    assert!(black.is_some_and(|b| (b - 2.5).abs() < 0.01), "{black:?}");
+    assert_eq!((acr(1), row.value()), (40.0, 40.0));
+    assert_eq!(says(), tr_format!("Automatic: about {p}% of the colour has faded", p = 20));
+
+    // Edits count once there is a picture.
+    let mut buf = nv_image::FrameBuf::new(96, Some(64), 8, 3);
+    buf.append(&[150; 96 * 64 * 3]);
+    win.load_frame_buf_for_test(buf);
+    // By hand, for the frame and for the roll; undo is automatic again, not a stored 40.
+    for scope in [history::Scope::Frame, history::Scope::Roll] {
+        win.set_scope(scope);
+        row.set_value(65.0);
+        assert_eq!(acr(1), 65.0);
+        assert_eq!(acr(2), if scope == history::Scope::Roll { 65.0 } else { 40.0 });
+        assert!(!says().starts_with("Automatic"), "{}", says());
+        win.do_undo();
+        let roll = imp.roll.borrow();
+        let roll = roll.as_ref().unwrap();
+        assert_eq!((roll.settings.process.acr, roll.frame(1).unwrap().overrides.acr), (None, None), "{scope:?}");
+    }
+    assert_eq!((acr(1), acr(2)), (40.0, 40.0));
+
+    // Another scanner's black is not comparable.
+    with(&|r| r.frame_mut(5).unwrap().raw.as_mut().unwrap().scan.scanner = "Other".into());
+    assert_eq!(acr(1), 0.0);
+    with(&|r| r.frame_mut(5).unwrap().raw.as_mut().unwrap().scan.scanner = "PLUSTEK OpticFilm 8200i".into());
+
+    // A roll from before keeps its 40, whatever its slides say, until Automatic is pressed.
+    with(&|r| {
+        r.settings.restore_auto = false;
+        r.frames.iter_mut().for_each(|f| f.raw.as_mut().unwrap().black = Some(3.12));
+    });
+    win.load_params_for(Some(1));
+    assert_eq!(acr(1), 40.0);
+    win.restore_automatically();
+    assert_eq!((acr(1), row.value()), (0.0, 0.0));
+    assert_eq!(says(), tr_format!("Automatic: no fading found in {n} slides", n = 5));
 }
 
 /// Preferences' File Name Default button puts back the built-in name and saves it.

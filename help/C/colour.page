@@ -11,7 +11,7 @@
   <p>These controls are on the <gui>Detail</gui> page of the inspector, under <gui>Colour</gui>, <gui>Selective Colour</gui> and <gui>Colour Balance</gui>.</p>
   <terms>
     <item><title><gui>Saturation</gui></title><p>From grey (−100) to twice the colour (+100).</p></item>
-    <item><title><gui>Restore Faded Colour</gui></title><p>Revives dull colour of old film and leaves vivid colour alone.</p></item>
+    <item><title><gui>Restore Faded Colour</gui></title><p>Revives dull colour of old film and leaves vivid colour alone. New rolls set it by themselves. For Kodachrome, the app compares the darkest parts of five or more scanned slides with film that has not faded, and uses 0 when it finds no fading. Other slides use 0. Colour negatives start at 40, which is a general value and not a measurement of your film. Type a number to choose for yourself, or press <gui>Automatic</gui> to go back, also on an older roll.</p></item>
     <item><title><gui>Convert to Grey</gui></title><p>Makes the picture grey as a coloured filter on black and white film would: a red filter lightens reds and darkens skies, a green one lightens foliage, and so on.</p></item>
     <item><title><gui>Colour Balance</gui></title><p>A wheel for each of the shadows, the midtones and the highlights. Drag the dot towards the colour to add, or use the arrow keys. <key>Home</key> puts it back in the middle.</p></item>
     <item><title><gui>Selective Colour</gui></title><p>Choose one of six ranges (red, yellow, green, cyan, blue, magenta) and change its hue, saturation and lightness without touching the others. A few presets, such as <gui>Deeper skies</gui>, are a place to start.</p></item>

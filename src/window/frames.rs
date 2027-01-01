@@ -1011,6 +1011,7 @@ impl Window {
                                 has_ir,
                                 width_px: w,
                                 height_px: h,
+                                black: None,
                             });
                             roll.frames.push(f);
                         }
@@ -1302,6 +1303,7 @@ mod tests {
             has_ir: true,
             width_px: 5100,
             height_px: 3400,
+            black: None,
         });
         frame.state = FrameState::Exported;
         assert_eq!(scan_quality(&frame, false), format!("{}\n{} · IR", super::super::scan_settings::dpi_label(3600), tr("16 bit")));
@@ -1317,6 +1319,7 @@ mod tests {
             has_ir: false,
             width_px: 864,
             height_px: 645,
+            black: None,
         });
         assert_eq!(scan_quality(&frame, false), format!("864×645 px\n{}", tr("8 bit")));
     }

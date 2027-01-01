@@ -27,6 +27,7 @@ impl Window {
             if let Some(f) = roll.frame(idx) {
                 f.overrides.apply_to(&mut p);
             }
+            super::fade_ui::apply(roll, Some(idx), &mut p);
         }
         // How marks are painted is a preference, not part of a frame's look.
         p.dust.align_limit = self.imp().prefs.borrow().ir_align_limit;
@@ -159,17 +160,22 @@ impl Window {
     /// to where the edit it undoes was made.
     pub(super) fn record_edit_in(&self, old: &ProcessParams, new: &ProcessParams, scope: Scope) {
         let mut diff = Settings::diff(old, new);
+        // The automatic amount of Restore Faded Colour is no choice: it takes away one made before.
+        let automatic = diff.acr.is_some_and(|a| self.is_automatic_restore(a, new.image_type, scope));
+        if automatic {
+            diff.acr = None;
+        }
         // Brush strokes are marks on one frame's picture: whatever the scope,
         // they are that frame's own and never the roll's.
         let strokes = diff.take_strokes();
         let Some(idx) = *self.imp().selected_frame.borrow() else { return };
-        if diff.is_empty() && strokes.is_empty() {
+        if diff.is_empty() && strokes.is_empty() && !automatic {
             return;
         }
         let edited = if scope == Scope::Roll { self.all_frame_indices() } else { self.selected_indices() };
         // An edit leaves the as-scanned view of the frames whose look it changes; brush marks
         // belong to the one frame.
-        if diff.is_empty() {
+        if diff.is_empty() && !automatic {
             self.leave_as_scanned(&[idx]);
         } else {
             self.leave_as_scanned(&edited);
@@ -177,6 +183,17 @@ impl Window {
         self.imp().dirty_thumbs.borrow_mut().extend(edited);
         self.remember_group();
         if let Some(roll) = self.imp().roll.borrow_mut().as_mut() {
+            if automatic {
+                let frames = if scope == Scope::Roll { vec![idx] } else { self.selected_indices() };
+                if scope == Scope::Roll {
+                    roll.settings.process.acr = None;
+                }
+                for i in frames {
+                    if let Some(f) = roll.frame_mut(i) {
+                        f.overrides.acr = None;
+                    }
+                }
+            }
             if !strokes.is_empty()
                 && let Some(f) = roll.frame_mut(idx)
             {
@@ -201,6 +218,7 @@ impl Window {
                 }
             }
         }
+        self.show_fading();
         self.schedule_autosave();
     }
 

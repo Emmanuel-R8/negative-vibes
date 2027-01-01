@@ -60,7 +60,8 @@ Each frame has:
 - `preview`, `preview_size` (width and height in pixels), `preview_dpi`: the preview in `raw/`.
   Several frames can share one preview.
 - `raw`: the scan, or null. `filename` is in `raw/`; `width_px` and `height_px`; `has_ir` says
-  whether infrared was recorded; `scan` holds `scanner`, `resolution_dpi` (0 when unknown), `depth`
+  whether infrared was recorded; `black` is the green density of the darkest part (0: none found);
+  `scan` holds `scanner`, `resolution_dpi` (0 when unknown), `depth`
   (bits), `channels` and `scanned_at`.
 - `geometry`: `crop` is `[x, y, width, height]` in pixels **of the preview**, not of the scan;
   `rotation` counts quarter turns clockwise; `flip_h` and `flip_v` mirror it; `angle` straightens it,
@@ -70,6 +71,12 @@ Each frame has:
 
 `settings` has the scanning choices `resolution_dpi`, `with_ir` (infrared), `samples` (passes
 averaged) and `long_exposure` (a second, longer pass), then `process` (the corrections) and `export`.
+With `restore_auto` true, and no `acr` on the roll or the frame, the amount of faded colour restored is
+automatic: 40 for colour negatives, 0 for other slides and black and white, and for Kodachrome twice
+the percentage of colour lost. The loss is how far the scans' common `black` falls short of 3.12, from
+five slides on, scanned with an OpticFilm 8200i; below 6 % it counts as none. Without `restore_auto`
+(older rolls) the amount is 40 for every film, slides included, until Automatic is pressed in the app.
+
 The `image_type` directly under `settings` is an old field and is not used; read the one in `process`.
 
 ### Which correction applies to a frame
@@ -104,7 +111,7 @@ for f in roll["frames"]:
 | `cast_removal` | Strength of the automatic colour correction, 0 to 1 | 1 |
 | `film_density` | Kodachrome: red, green and blue density of a grey, as shares of green | `[0.888, 1, 0.687]` |
 | `film_curve` | Kodachrome: blue as a curve instead of one share (below) | none |
-| `input` | The scanner's IT8 profile, with `name`, `matrix` and `trc`. Slides only | none |
+| `input` | The scanner's IT8 profile, with `name`, `matrix` and `trc`. Slides only. **An empty `name` means no profile**, chosen on purpose | none |
 | `exposure` | In stops. Negatives, and slides with a scanner profile | 0 |
 | `balance` | Multiplies red, green and blue: the white balance | `[1, 1, 1]` |
 | `black_point`, `white_point` | Brightness that becomes black, and white, 0 to 1 | 0, 1 |
@@ -112,7 +119,7 @@ for f in roll["frames"]:
 | `contrast` | -1 to 1 | 0 |
 | `curves` | `master`, `r`, `g`, `b`: points `[in, out]` from 0 to 1 | straight |
 | `saturation` | -1 is grey, 1 is twice as colourful | 0 |
-| `acr` | Brings back dull, faded colour, 0 to 100 | 40 |
+| `acr` | Brings back dull, faded colour, 0 to 100 | 40, or see `restore_auto` |
 | `wheel` | Tint of shadows, midtones, highlights as `[x, y]`: the direction is the hue (0° red, 120° green, 240° blue), the length the amount | none |
 | `selective` | For red, yellow, green, cyan, blue, magenta: `[hue, saturation, lightness]`, -1 to 1 | 0 |
 | `grey_enabled`, `grey_weights` | Turn into grey, with these channel weights | off |

@@ -388,6 +388,7 @@ impl Window {
                 self.schedule_autosave();
                 let sel = *imp.selected_frame.borrow();
                 self.load_params_for(sel);
+                self.measure_fading();
                 if !t.supports_infrared() {
                     self.show_toast(super::scan_settings::infrared_warning());
                 }
