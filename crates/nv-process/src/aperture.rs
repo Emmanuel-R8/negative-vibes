@@ -23,6 +23,12 @@
 //! bright object, has lines where nine pixels in ten are black, and an average
 //! calls them mount; the brightest few pixels of the line say otherwise.
 //!
+//! **Infrared decides where there is some.** It goes through film, however black
+//! the picture, and not through the mount. Measured on slides, the mount passes
+//! 0.18 to 0.34 of what clear film does and the darkest picture 0.53. Without
+//! it a picture that is black along one side reads as mount, and did: one
+//! slide lost a quarter of its height.
+//!
 //! **Flatness alone is not evidence.** A sky or a white wall is a big, even
 //! area of the scene, which on a negative is dense and featureless and looks
 //! very much like a mount. Testing for it cropped the sky off the tulip
@@ -37,6 +43,19 @@ use crate::Proxy;
 /// A pixel passing less than this share of the film base is opaque, as the
 /// holder is. The measured margin is a factor of ten either side of it.
 const OPAQUE: f32 = 0.03;
+
+/// What the mount can read all the same: stray light in the scanner puts it at
+/// 0.006 to 0.008 of full scale. Next to a picture with nothing bright in it
+/// that is more than [`OPAQUE`] of the brightest, and the mount was kept. Only
+/// used when nothing was found to cut, so that no other cut moves.
+const STRAY_LIGHT: f32 = 0.008;
+
+/// A line whose infrared is below this share of clear film's is mount, if it is
+/// dark to the eye too: the silver of a black and white negative also stops infrared.
+const IR_MOUNT: f32 = 0.42;
+
+/// A line whose infrared is above this is film, however dark it looks.
+const IR_FILM: f32 = 0.5;
 
 /// A pixel brighter than this share of the film base is bare film.
 const CLEAR: f32 = 0.85;
@@ -104,6 +123,8 @@ fn quantile(hist: &[u32], frac: f32) -> f32 {
 trait Field {
     fn size(&self) -> (usize, usize);
     fn at(&self, x: usize, y: usize) -> f32;
+    /// The infrared there, if the scan has it.
+    fn ir(&self, x: usize, y: usize) -> Option<f32>;
 }
 
 struct Raw<'a> {
@@ -124,6 +145,10 @@ impl Field for Raw<'_> {
         let data = self.buf.as_bytes();
         (0..self.colours).map(|c| read_sample(data, o + c * self.bps, self.bps)).max().unwrap_or(0) as f32 / self.scale
     }
+    fn ir(&self, x: usize, y: usize) -> Option<f32> {
+        let o = y * self.buf.bytes_per_row + (x * self.ch + 3) * self.bps;
+        (self.ch == 4).then(|| read_sample(self.buf.as_bytes(), o, self.bps) as f32 / self.scale)
+    }
 }
 
 impl Field for Proxy {
@@ -133,6 +158,9 @@ impl Field for Proxy {
     fn at(&self, x: usize, y: usize) -> f32 {
         let p = &self.pixels[(y * self.width + x) * 3..][..3];
         p[0].max(p[1]).max(p[2])
+    }
+    fn ir(&self, x: usize, y: usize) -> Option<f32> {
+        self.ir.as_ref().map(|ir| ir[y * self.width + x])
     }
 }
 
@@ -177,12 +205,57 @@ fn without_slivers(pic: &mut [bool], max: usize) {
     }
 }
 
+/// What infrared says of every line along `axis`: `Some(true)` for mount,
+/// `Some(false)` for film, `None` when it cannot tell. The middle three fifths
+/// of a line are read, clear of the mount on the other two sides.
+fn mount_by_ir(f: &impl Field, axis: Axis, base: f32) -> Option<Vec<Option<bool>>> {
+    f.ir(0, 0)?;
+    let (w, h) = f.size();
+    let (n, across) = if axis == Axis::Rows { (h, w) } else { (w, h) };
+    // A few hundred pixels of a line tell its median.
+    let step = (across / 600).max(1);
+    let median = |v: &mut Vec<f32>| {
+        let mid = v.len() / 2;
+        *v.select_nth_unstable_by(mid, f32::total_cmp).1
+    };
+    let lines: Vec<(f32, f32)> = (0..n)
+        .map(|i| {
+            let (mut ir, mut seen) = (Vec::new(), Vec::new());
+            for k in (across / 5..across * 4 / 5).step_by(step) {
+                let (x, y) = if axis == Axis::Rows { (k, i) } else { (i, k) };
+                ir.push(f.ir(x, y).unwrap_or(0.0));
+                seen.push(f.at(x, y));
+            }
+            (median(&mut ir), median(&mut seen))
+        })
+        .collect();
+    let mut levels: Vec<f32> = lines.iter().map(|l| l.0).collect();
+    levels.sort_by(f32::total_cmp);
+    let clear = levels[(levels.len() - 1) * 9 / 10];
+    if clear <= 0.0 {
+        return None;
+    }
+    let dark = (OPAQUE * base).max(STRAY_LIGHT) * 1.5;
+    Some(
+        lines
+            .iter()
+            .map(|&(ir, seen)| match ir / clear {
+                r if r > IR_FILM => Some(false),
+                r if r < IR_MOUNT && seen < dark => Some(true),
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
 /// Where the picture starts and ends along one axis, as offsets into it.
+/// A pixel under `floor` (in bins) is opaque whatever the base. `ir` is what
+/// infrared says of each line, and overrules how dark it looks.
 ///
 /// Walks in from each end past the holder and the rebate and stops at the
 /// first line that is neither. Lines further in are never looked at, so a dark
 /// stretch inside the picture cannot be mistaken for a border.
-fn span(hists: &[u32], n: usize, base: f32) -> (usize, usize) {
+fn span(hists: &[u32], n: usize, base: f32, floor: f32, ir: Option<&[Option<bool>]>) -> (usize, usize) {
     let line = |i: usize| &hists[i * BINS..][..BINS];
     let mid: Vec<f32> = (0..n).map(|i| quantile(line(i), 0.50)).collect();
     let spread: Vec<f32> = (0..n).map(|i| quantile(line(i), 0.90) - quantile(line(i), 0.10)).collect();
@@ -193,10 +266,14 @@ fn span(hists: &[u32], n: usize, base: f32) -> (usize, usize) {
     // Opaque: all but a few of its pixels are dark. The brightest few pixels
     // decide, not the median or a percentile: those call a dark band of the
     // picture mount as soon as nine pixels in ten of it are black.
+    let level = (OPAQUE * base).max(floor);
     let holder = |i: usize| {
+        if let Some(mount) = ir.and_then(|v| v[i]) {
+            return mount;
+        }
         let len: u32 = line(i).iter().sum();
         let stray = ((len as f32 * STRAY_HOLDER) as u32).max(STRAY_MIN);
-        count_above(line(i), OPAQUE * base) <= stray
+        count_above(line(i), level) <= stray
     };
     // Bare film: clear, and flat, which a bright scene is not.
     let rebate = |i: usize| mid[i] > CLEAR * base && spread[i] < FLAT * reference;
@@ -229,6 +306,12 @@ fn span(hists: &[u32], n: usize, base: f32) -> (usize, usize) {
 /// is.
 fn window(f: &impl Field) -> Option<[u32; 4]> {
     let (w, h) = f.size();
+    let found = window_above(f, 0.0)?;
+    if found == [0, 0, w as u32 - 1, h as u32 - 1] { window_above(f, STRAY_LIGHT * (BINS - 1) as f32) } else { Some(found) }
+}
+
+fn window_above(f: &impl Field, floor: f32) -> Option<[u32; 4]> {
+    let (w, h) = f.size();
     if w < 64 || h < 64 {
         return None;
     }
@@ -246,9 +329,11 @@ fn window(f: &impl Field) -> Option<[u32; 4]> {
         return None;
     }
 
-    let (y0, y1) = span(&whole, h, base);
-    let (cx0, cx1) = span(&line_hists(f, (0, w), (y0, y1 + 1), Axis::Cols), w, base);
-    let (ry0, ry1) = span(&line_hists(f, (cx0, cx1 + 1), (0, h), Axis::Rows), h, base);
+    let level = base / (BINS - 1) as f32;
+    let (rows, cols) = (mount_by_ir(f, Axis::Rows, level), mount_by_ir(f, Axis::Cols, level));
+    let (y0, y1) = span(&whole, h, base, floor, rows.as_deref());
+    let (cx0, cx1) = span(&line_hists(f, (0, w), (y0, y1 + 1), Axis::Cols), w, base, floor, cols.as_deref());
+    let (ry0, ry1) = span(&line_hists(f, (cx0, cx1 + 1), (0, h), Axis::Rows), h, base, floor, rows.as_deref());
     (cx1 > cx0 && ry1 > ry0).then_some([cx0 as u32, ry0 as u32, cx1 as u32, ry1 as u32])
 }
 
@@ -271,6 +356,23 @@ pub fn picture_window_of(p: &Proxy) -> Option<[u32; 4]> {
     let f = p.factor as u32;
     let scale = |v: u32, o: u32, end: bool, lim: usize| -> u32 { (o + if end { (v + 1) * f - 1 } else { v * f }).min(lim as u32 - 1) };
     Some([scale(x0, ox, false, fw), scale(y0, oy, false, fh), scale(x1, ox, true, fw), scale(y1, oy, true, fh)])
+}
+
+/// The picture in `p` as fractions `[x0, y0, x1, y1]`, for the measurements that
+/// take a region; all of it when no border is found.
+pub fn picture_region(p: &Proxy) -> [f32; 4] {
+    let (w, h) = (p.width as f32, p.height as f32);
+    window(p).map_or([0.0, 0.0, 1.0, 1.0], |[x0, y0, x1, y1]| [x0 as f32 / w, y0 as f32 / h, (x1 + 1) as f32 / w, (y1 + 1) as f32 / h])
+}
+
+/// `p` without the holder and the rebate.
+pub fn cut(p: Proxy) -> Proxy {
+    match window(&p) {
+        Some([x0, y0, x1, y1]) if (x1 - x0 + 1, y1 - y0 + 1) != (p.width as u32, p.height as u32) => {
+            p.cropped(x0 as usize, y0 as usize, (x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize)
+        }
+        _ => p,
+    }
 }
 
 #[cfg(test)]
@@ -391,5 +493,53 @@ mod tests {
     #[test]
     fn a_scan_too_small_to_judge_is_refused() {
         assert!(picture_window(&FrameBuf::new(16, Some(16), 16, 3)).is_none());
+    }
+
+    /// A slide in its mount: `picture` inside, stray light on the mount, and infrared.
+    fn slide(ir: bool, picture: impl Fn(usize, usize) -> f32) -> Proxy {
+        let (w, h) = (300, 200);
+        let film = |x: usize, y: usize| (9..291).contains(&x) && y >= 18;
+        let mut px = Vec::new();
+        let mut infra = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let v = if film(x, y) { picture(x, y) } else { 0.0062 + 0.001 * grain(x, y) };
+                px.extend([v * 0.8, v * 0.7, v]);
+                infra.push(if film(x, y) { 0.45 + 0.35 * grain(x, y) } else { 0.16 });
+            }
+        }
+        let p = Proxy::new(w, h, 1, px);
+        if ir { p.with_ir(infra) } else { p }
+    }
+
+    fn near(got: [u32; 4], want: [u32; 4]) {
+        assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2), "{got:?}, not {want:?}");
+    }
+
+    /// Nothing in it is bright, so the mount's stray light is a good share of the brightest.
+    #[test]
+    fn the_mount_of_a_dark_slide_is_cut() {
+        for ir in [true, false] {
+            near(picture_window_of(&slide(ir, |x, y| 0.03 + 0.11 * grain(x, y))).unwrap(), [9, 18, 290, 199]);
+        }
+    }
+
+    /// A roof in shadow along the top is as black as the mount; only infrared tells.
+    #[test]
+    fn a_black_side_of_the_picture_is_kept_when_there_is_infrared() {
+        let roof = slide(true, |x, y| if y < 70 { 0.0067 } else { 0.05 + 0.6 * grain(x, y) });
+        near(picture_window_of(&roof).unwrap(), [9, 18, 290, 199]);
+        let r = picture_region(&roof);
+        assert!((r[1] - 0.09).abs() < 0.011 && r[3] == 1.0, "{r:?}");
+        let c = cut(roof);
+        assert!(c.width.abs_diff(282) <= 2 && c.height.abs_diff(182) <= 2);
+    }
+
+    /// Silver stops infrared as a mount does: the bright film around it keeps it in.
+    #[test]
+    fn silver_that_light_still_passes_is_not_mount() {
+        let mut p = slide(true, |x, y| 0.05 + 0.3 * grain(x, y));
+        p.ir.as_mut().unwrap()[..300 * 60].fill(0.16);
+        near(picture_window_of(&p).unwrap(), [9, 18, 290, 199]);
     }
 }

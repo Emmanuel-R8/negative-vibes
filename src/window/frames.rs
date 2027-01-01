@@ -1074,8 +1074,10 @@ fn render_pair(left: Option<Source>, right: Option<Source>, params: nv_process::
         }
         // A big scan: its working-size copy, streamed, serves both pictures.
         let Ok((proxy, _)) = RawReader::proxy(&l.path, 1 << 18) else { return (None, None) };
-        let scanned = finish(l, proxy.thumbnail_rgba(THUMB_SIDE));
-        let corrected = positive_of(proxy, None, params).and_then(|p| finish(r, p));
+        // Cut as the canvas and the exports are (DESIGN.md §7.9).
+        let picture = nv_process::aperture::cut(proxy.clone());
+        let scanned = finish(l, picture.thumbnail_rgba(THUMB_SIDE));
+        let corrected = positive_of(proxy, Some(picture), params).and_then(|p| finish(r, p));
         return (scanned, corrected);
     }
     let scanned = left.and_then(|s| as_scanned(&s));
@@ -1090,7 +1092,7 @@ fn as_scanned(src: &Source) -> Option<Picture> {
     } else {
         // A big scan: its working-size copy, streamed, is plenty for a thumbnail.
         let (proxy, _) = RawReader::proxy(&src.path, 1 << 18).ok()?;
-        proxy.thumbnail_rgba(THUMB_SIDE)
+        nv_process::aperture::cut(proxy).thumbnail_rgba(THUMB_SIDE)
     };
     finish(src, image)
 }
@@ -1147,7 +1149,12 @@ fn show_picture(pictures: &(gtk::Picture, gtk::Image), texture: Option<&gdk::Tex
 /// through the frame's own film settings. The film base is read off the whole image, so a
 /// frame cut from a preview of several still finds the rebate.
 fn positive_thumbnail(src: &Source, params: nv_process::ProcessParams) -> Option<Picture> {
-    if src.is_preview { positive_from_buf(&RawReader::read(&src.path).ok()?, src.crop, params) } else { positive_of(RawReader::proxy(&src.path, 1 << 18).ok()?.0, None, params) }
+    if src.is_preview {
+        return positive_from_buf(&RawReader::read(&src.path).ok()?, src.crop, params);
+    }
+    let whole = RawReader::proxy(&src.path, 1 << 18).ok()?.0;
+    let picture = nv_process::aperture::cut(whole.clone());
+    positive_of(whole, Some(picture), params)
 }
 
 fn positive_from_buf(buf: &nv_image::FrameBuf, crop: Option<[u32; 4]>, params: nv_process::ProcessParams) -> Option<Picture> {

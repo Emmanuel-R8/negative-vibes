@@ -385,7 +385,8 @@ mod tests {
 
     /// The scanner's window is larger than the hole in the holder, so what it
     /// hands back is not the picture: the tulip fixture is 864 x 645 and
-    /// carries the opaque mount around three sides of a 838 x 575 frame. An
+    /// carries the opaque mount around three sides of a 837 x 574 frame
+    /// (838 x 575 before infrared showed the last row to be mount). An
     /// export used to be the whole thing, blown white border and all, on the
     /// assumption -- written into the comment this replaced -- that the scan
     /// was already the frame's rectangle.
@@ -406,7 +407,7 @@ mod tests {
             })
             .expect("the export finished");
 
-        assert_eq!((report.width, report.height), (838, 575), "the export is not the picture: {} x {}", report.width, report.height);
+        assert_eq!((report.width, report.height), (837, 574), "the export is not the picture: {} x {}", report.width, report.height);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -35,7 +35,7 @@ pub fn run(args: FilmColourArgs) -> anyhow::Result<()> {
         // The film's black, off the whole scan as Fit Colour Curve… measures it.
         let whole = nv_process::Proxy::from_raw(&buf, nv_process::DEFAULT_PROXY_PIXELS);
         darkest.extend(film_fade::slide_black(&whole));
-        if let Some(k) = film_colour::measure_black(&whole, None) {
+        if let Some(k) = film_colour::measure_black(&whole, Some(nv_process::aperture::picture_region(&whole))) {
             println!("{name}: black {:.2},{:.2},{:.2}", k[0], k[1], k[2]);
             blacks.push(k);
         }

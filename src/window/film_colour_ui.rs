@@ -141,7 +141,9 @@ fn measure_source(src: Source, params: ProcessParams) -> Option<Measured> {
         let film_base = nv_process::estimate_film_base_proxy(&whole);
         (whole, film_base)
     };
-    let colour = film_colour::measure_slide(&picture, None)?;
+    // A preview is cut to its frame already; a scan still has the mount around it.
+    let region = (!src.is_preview).then(|| nv_process::aperture::picture_region(&picture));
+    let colour = film_colour::measure_slide(&picture, region)?;
 
     let small = super::guided_ui::reduced(&picture, SIDE);
     let (pw, ph) = (picture.width.max(1), picture.height.max(1));

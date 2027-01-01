@@ -966,6 +966,20 @@ is cut with them: it took eleven of 864 columns on the 600 dpi tulip scan. A sho
 walk in from the first picture line then clears what is left of the mount's edge, which took
 eleven rows to climb at 3600 dpi.
 
+**Infrared decides where the scan has it.** It goes through film however black the picture, and
+not through a mount. On slides the mount passes 0.18 to 0.34 of what clear film does, and the
+darkest picture 0.53; a line whose median is under 0.42 is mount and one over 0.5 is film
+(`IR_MOUNT`, `IR_FILM`). Without it, one slide of a roof in shadow lost a quarter of its height.
+Silver stops infrared as well, so a line must also look dark to be called mount.
+
+**The mount is not quite black.** Stray light puts it at 0.006 to 0.008 of full scale. On two slides
+with nothing bright in them that was over 3% of the brightest, and no mount was cut at all. When
+nothing is found to cut, a second pass takes everything under `STRAY_LIGHT` (0.008) as opaque.
+
+The automatic measurements (film colour, curve, black, fading) read inside this picture, less a tenth
+on every side, and the thumbnails of scans are cut by it too. Previews are not: they may hold several
+frames.
+
 **Flatness alone is not evidence, and assuming it was cost the tulip fixture its sky.** A sky or
 a white wall is a big even area of the scene, which on a negative is dense and featureless and
 reads very much like a mount; a first version that tested for "dark or flat" cropped the
@@ -980,7 +994,7 @@ bare film it is. Measured, with `--dust off`:
 | scan | before | after | cut |
 |---|---|---|---|
 | dusty frame, 3600 dpi | 5184 × 3877 | 4919 × 3411 | holder and the rebate down the right |
-| `tulip-600` | 864 × 645 | 837 × 575 | holder only; the sky kept |
+| `tulip-600` | 864 × 645 | 837 × 574 | holder only; the sky kept |
 | `bw-negative-glass-with-light` | 2508 × 1680 | 2505 × 1680 | nothing to speak of: no holder in it |
 
 On the dusty frame this takes the right-hand edge from 49.2% of its pixels pure black to 1.7%,

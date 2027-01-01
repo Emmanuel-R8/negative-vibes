@@ -327,9 +327,11 @@ fn picture_of(proxy: &Proxy, params: &ProcessParams, o: &Orientation) -> Picture
 /// Runs off the UI thread; the proxy is dropped when it returns.
 fn measure_slide(source: Source, points: Vec<[f64; 2]>) -> Option<Measured> {
     let (proxy, _) = RawReader::proxy(&source.path, DEFAULT_PROXY_PIXELS).ok()?;
-    let black = film_colour::measure_black(&proxy, None);
+    // The mount is not film: it must not be read as the film's black.
+    let picture = Some(nv_process::aperture::picture_region(&proxy));
+    let black = film_colour::measure_black(&proxy, picture);
     let densities = points.iter().map(|[x, y]| patch_density(&proxy, *x, *y)).collect();
-    let modes = film_modes::slide_modes(&proxy, None);
+    let modes = film_modes::slide_modes(&proxy, picture);
     Some(Measured { black, densities, modes })
 }
 

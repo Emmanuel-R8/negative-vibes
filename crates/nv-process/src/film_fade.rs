@@ -8,7 +8,7 @@
 //! the scans were faded on purpose (DESIGN.md §7.10).
 
 use crate::Proxy;
-use crate::film_colour;
+use crate::{aperture, film_colour};
 
 /// Green density of the black of a Kodachrome that has not faded, on an
 /// OpticFilm 8200i: three rolls of 1969 gave 3.05, 3.17 and 3.20, and this is between the
@@ -47,10 +47,10 @@ impl Fading {
     }
 }
 
-/// Green density of the darkest 1% of a slide's full scan, less a tenth on every side: the mount
-/// is darker than the film and never fades, and with a twentieth it was what got measured.
+/// Green density of the darkest 1% of a slide's picture, less a tenth on every side. The mount
+/// must stay out: it is darker than the film and never fades.
 pub fn slide_black(proxy: &Proxy) -> Option<f32> {
-    film_colour::densest(proxy, None).map(|d| d[1])
+    film_colour::densest(proxy, Some(aperture::picture_region(proxy))).map(|d| d[1])
 }
 
 /// What the blacks of a roll's slides say about its film.
