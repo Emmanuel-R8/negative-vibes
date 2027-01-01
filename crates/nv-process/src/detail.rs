@@ -43,6 +43,12 @@ pub struct DetailParams {
     /// Local contrast (F§6 AACO), the effect in percent: 0 is off.
     #[serde(default)]
     pub local_contrast: f32,
+    /// Even out a slide lit in two ways, as far as it needs (`crate::light`).
+    #[serde(default)]
+    pub light_balance: bool,
+    /// Its lighting, measured once on the whole picture, as `aaco` is.
+    #[serde(skip)]
+    pub light: Option<crate::light::LightMap>,
     /// The equalisation grid, measured once on the whole picture so that a
     /// tile, the loupe and the preview all use the same one. Not saved: it is
     /// measured again when needed.

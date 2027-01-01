@@ -54,6 +54,8 @@ pub struct Settings {
     pub usm_threshold: Option<u8>,
     pub noise: Option<crate::detail::NoiseLevel>,
     pub local_contrast: Option<f32>,
+    /// Even out a slide lit in two ways, as far as it needs.
+    pub light_balance: Option<bool>,
     pub saturation: Option<f32>,
     pub acr: Option<f32>,
     pub wheel: Option<[[f32; 2]; 3]>,
@@ -96,6 +98,7 @@ macro_rules! each_field {
             usm_threshold,
             noise,
             local_contrast,
+            light_balance,
             saturation,
             acr,
             wheel,
@@ -212,6 +215,9 @@ impl Settings {
         if let Some(v) = self.local_contrast {
             p.detail.local_contrast = v;
         }
+        if let Some(v) = self.light_balance {
+            p.detail.light_balance = v;
+        }
         if let Some(v) = self.saturation {
             p.colour.saturation = v;
         }
@@ -294,6 +300,7 @@ impl Settings {
             usm_threshold: ch(old.detail.usm.threshold, new.detail.usm.threshold),
             noise: ch(old.detail.noise, new.detail.noise),
             local_contrast: chf(old.detail.local_contrast, new.detail.local_contrast),
+            light_balance: ch(old.detail.light_balance, new.detail.light_balance),
             saturation: chf(old.colour.saturation, new.colour.saturation),
             acr: chf(old.colour.acr, new.colour.acr),
             wheel: ch(old.colour.wheel, new.colour.wheel),

@@ -27,6 +27,9 @@ with 35 mm Kodachrome slides and an OpticFilm 8200i. To install it, use [Nix](#n
   for full scans, not for previews.
 - **Restore Faded Colour** is automatic on new rolls. It measures fading from the film's own black
   over five or more slides, instead of adding the same amount to every film.
+- **Balance Light and Dark Areas** (on the Detail page) helps a slide that has both deep shade and
+  bright sun, such as a doorway seen from a dark passage. It is on for new rolls, acts only on slides
+  with that much contrast and leaves the others as they are. On an older roll, turn it on yourself.
 - A bar over the picture offers a correction when a slide looks as if it needs one. Nothing changes
   until you accept it.
 

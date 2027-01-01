@@ -27,11 +27,17 @@ pub fn freeze(proxy: &Proxy, params: &ProcessParams) -> ProcessParams {
     if proxy.is_empty() {
         return p;
     }
+    // So is the lighting, and before local contrast, which sees the picture after it.
+    if p.detail.light_balance && p.image_type.is_positive() && p.detail.light.is_none() {
+        let mut plain = p.clone();
+        plain.dust.mode = DustMode::Off;
+        p.detail.light = Some(crate::light_map(proxy, &plain));
+    }
     // Local contrast is measured on the whole picture, once: a tile measuring
     // its own would equalise against a neighbourhood the size of the tile.
     if p.detail.local_contrast > 0.0 && p.detail.aaco.is_none() {
         let mut plain = p.clone();
-        plain.detail = crate::DetailParams::default();
+        plain.detail = crate::DetailParams { light_balance: p.detail.light_balance, light: p.detail.light.clone(), ..Default::default() };
         plain.dust.mode = DustMode::Off;
         let toned = crate::render_toned_q(proxy, &plain, crate::Quality::Preview);
         p.detail.aaco = Some(crate::detail::measure_grid(&toned, proxy.width, proxy.height));
@@ -526,6 +532,41 @@ mod tests {
         let mut plain = frozen.clone();
         plain.detail = Default::default();
         assert_ne!(render_toned(&Proxy::from_raw(&raw, usize::MAX), &plain), whole);
+    }
+
+    /// The lighting too is measured once, so the tiles of a balanced slide join.
+    #[test]
+    fn light_balance_tiles_without_seams() {
+        let (w, h) = (1300usize, 900usize);
+        let mut raw = FrameBuf::new(w as u32, Some(h as u32), 16, 3);
+        for y in 0..h {
+            let row: Vec<u8> = (0..w)
+                .flat_map(|x| {
+                    let door = (400..900).contains(&x) && (200..700).contains(&y);
+                    let v = if door { 0.7 } else { 0.03 } * (1.0 + 0.2 * (x as f32 / 9.0).sin() * (y as f32 / 7.0).cos());
+                    [(v * 65535.0) as u16; 3].into_iter().flat_map(u16::to_ne_bytes)
+                })
+                .collect();
+            raw.append(&row);
+        }
+        let proxy = Proxy::from_raw(&raw, usize::MAX);
+        let mut params = crate::default_params_for(&builtin_profiles()[0]);
+        params.image_type = ImageType::Positive;
+        params.dust.mode = DustMode::Off;
+        let plain = render_toned(&proxy, &params);
+        params.detail.light_balance = true;
+        let frozen = freeze(&proxy, &params);
+        let whole = render_toned(&proxy, &frozen);
+        assert_ne!(plain, whole, "balancing did nothing");
+        let worst = whole.iter().zip(&render_toned_region(&raw, &frozen, 0, 0, w, h, 3)).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        assert!(worst < 1e-4, "a seam of {worst}");
+        // The canvas shows what the export writes.
+        assert_eq!(render(&proxy, &params), encode_output(&whole, false));
+        // Negatives are left alone: it was measured on slides.
+        params.image_type = ImageType::ColourNegative;
+        let on = render_toned(&proxy, &params);
+        params.detail.light_balance = false;
+        assert_eq!(on, render_toned(&proxy, &params));
     }
 
     /// Local contrast is measured over the whole picture by `freeze`; with

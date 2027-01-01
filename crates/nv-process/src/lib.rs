@@ -16,6 +16,7 @@ pub mod film_fade;
 pub mod film_modes;
 pub mod histogram;
 pub mod input;
+pub mod light;
 pub mod orient;
 pub mod params;
 pub mod proxy;
@@ -121,7 +122,7 @@ pub fn render_cached(proxy: &Proxy, params: &ProcessParams, cache: &RenderCache)
             _ => {
                 cache.conversions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let (pixels, mask) = convert_stage(proxy, params);
-                let c = std::sync::Arc::new(Converted { pixels, mask });
+                let c = std::sync::Arc::new(Converted { pixels, mask, light: Default::default() });
                 *last = Some((key, c.clone()));
                 c
             }
@@ -136,6 +137,7 @@ pub fn render_cached(proxy: &Proxy, params: &ProcessParams, cache: &RenderCache)
     }
 
     let mut toned = tone::apply_tone(&converted.pixels, &params.tone);
+    light_stage(&mut toned, proxy, params, || *converted.light.get_or_init(|| light_strength(proxy, &converted.pixels)));
     colour::apply(&mut toned, &params.colour);
     detail::apply(&mut toned, proxy.width, proxy.height, &params.detail, proxy.factor, Quality::Preview, Placement { origin: proxy.origin, full: proxy.full });
     // B&W is one grey channel; collapse it before painting, or the marks go grey too.
@@ -153,6 +155,39 @@ pub fn render_cached(proxy: &Proxy, params: &ProcessParams, cache: &RenderCache)
 struct Converted {
     pixels: Vec<f32>,
     mask: Option<Vec<u8>>,
+    /// [`light_strength`], once it has been asked for.
+    light: std::sync::OnceLock<f32>,
+}
+
+/// How far the picture in `proxy` needs its light evened out.
+fn light_strength(proxy: &Proxy, converted: &[f32]) -> f32 {
+    light::strength(converted, proxy.width, proxy.height, aperture::picture_region(proxy))
+}
+
+/// Stage 5b: even out a slide lit in two ways, with the map that was measured
+/// on the whole picture, or one measured here.
+fn light_stage(toned: &mut [f32], proxy: &Proxy, params: &ProcessParams, strength: impl FnOnce() -> f32) {
+    if !params.detail.light_balance || !params.image_type.is_positive() {
+        return;
+    }
+    let place = Placement { origin: proxy.origin, full: proxy.full };
+    let own;
+    let map = match &params.detail.light {
+        Some(map) => map,
+        None => {
+            own = light::LightMap::measure(toned, proxy.width, proxy.height, proxy.factor, place, strength());
+            &own
+        }
+    };
+    map.apply(toned, proxy.width, proxy.factor, place);
+}
+
+/// The map [`light_stage`] uses, for the tiles of this picture to share.
+pub(crate) fn light_map(proxy: &Proxy, params: &ProcessParams) -> light::LightMap {
+    let (converted, _) = convert_stage(proxy, params);
+    let toned = tone::apply_tone(&converted, &params.tone);
+    let place = Placement { origin: proxy.origin, full: proxy.full };
+    light::LightMap::measure(&toned, proxy.width, proxy.height, proxy.factor, place, light_strength(proxy, &converted))
 }
 
 /// Use the same detector, film guard and brush coordinates for rendering and
@@ -355,6 +390,7 @@ pub fn render_toned_q(proxy: &Proxy, params: &ProcessParams, quality: Quality) -
     }
     let (converted, mask) = convert_stage(proxy, params);
     let mut toned = tone::apply_tone(&converted, &params.tone);
+    light_stage(&mut toned, proxy, params, || light_strength(proxy, &converted));
     colour::apply(&mut toned, &params.colour);
     detail::apply(&mut toned, proxy.width, proxy.height, &params.detail, proxy.factor, quality, Placement { origin: proxy.origin, full: proxy.full });
     if params.image_type == ImageType::BwNegative || params.colour.grey.enabled {

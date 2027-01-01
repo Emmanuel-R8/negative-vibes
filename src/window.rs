@@ -76,6 +76,7 @@ pub(crate) mod imp {
         pub deconv_rows: RefCell<Option<(adw::SwitchRow, adw::SpinRow, adw::PreferencesGroup)>>,
         pub noise_row: RefCell<Option<adw::ComboRow>>,
         pub local_contrast_row: RefCell<Option<adw::SpinRow>>,
+        pub light_balance_row: RefCell<Option<adw::SwitchRow>>,
         pub selective_rows: RefCell<Option<(adw::ComboRow, [adw::SpinRow; 3])>>,
         pub colour_rows: RefCell<Option<(adw::SpinRow, adw::SpinRow, adw::ComboRow)>>,
         /// Where inspector edits go: the roll's defaults or this frame.
@@ -1385,6 +1386,18 @@ impl Window {
             .adjustment(&gtk::Adjustment::new(0.0, 0.0, 100.0, 5.0, 20.0, 0.0))
             .build();
         noise_group.add(&local_contrast_row);
+        let light_balance_row = adw::SwitchRow::builder()
+            .title(tr("Balance Light and Dark Areas"))
+            .subtitle(tr("For a slide with both deep shade and bright sun. Others are left as they are"))
+            .build();
+        noise_group.add(&light_balance_row);
+        *self.imp().light_balance_row.borrow_mut() = Some(light_balance_row.clone());
+        let weak = self.downgrade();
+        light_balance_row.connect_active_notify(move |_| {
+            if let Some(win) = weak.upgrade() {
+                win.on_params_changed();
+            }
+        });
         *self.imp().local_contrast_row.borrow_mut() = Some(local_contrast_row.clone());
         let weak = self.downgrade();
         local_contrast_row.connect_value_notify(move |_| {
@@ -1901,6 +1914,7 @@ impl Window {
         p.detail.usm = nv_process::UsmParams { enabled: usm_enabled, amount: usm_amount, radius: usm_radius, threshold: usm_threshold };
         p.detail.noise = noise;
         p.detail.local_contrast = self.imp().local_contrast_row.borrow().as_ref()?.value() as f32;
+        p.detail.light_balance = self.imp().light_balance_row.borrow().as_ref()?.is_active();
         if let Some((range, rows)) = self.imp().selective_rows.borrow().as_ref() {
             let i = (range.selected() as usize).min(5);
             p.colour.selective[i] = [rows[0].value() as f32 / 100.0, rows[1].value() as f32 / 100.0, rows[2].value() as f32 / 100.0];
@@ -2030,6 +2044,9 @@ impl Window {
         }
         if let Some(r) = self.imp().local_contrast_row.borrow().as_ref() {
             r.set_value(params.detail.local_contrast as f64);
+        }
+        if let Some(r) = self.imp().light_balance_row.borrow().as_ref() {
+            r.set_active(params.detail.light_balance);
         }
         self.fill_selective_rows(&params.colour.selective);
         if let Some(row) = self.imp().scanner_profile_row.borrow().as_ref() {

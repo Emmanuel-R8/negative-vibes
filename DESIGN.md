@@ -554,6 +554,7 @@ flowchart LR
 | 3b | Deconvolution | Undo the scanner's measured blur, separably, one kernel per axis; strength in percent (§7.8) |
 | 4 | Conversion | Film base, density inversion, range, dye gamma alignment, crosstalk, colour cast removal, exposure and print curve; or positive normalisation |
 | 5 | Tone | Auto levels, levels on a histogram, master and per-channel curves, midtone, pipettes (film base, black, grey, white) |
+| 5b | Light balance | Slides with both deep shade and bright sun: evens out the two (§7.11) |
 | 6 | Colour | Saturation, shadows/midtones/highlights colour wheel, restore faded colour, selective colour (six ranges), colour-to-grey |
 | 7 | Detail | Unsharp mask, grain and noise reduction, local contrast |
 | 8 | Output | Output colour space (sRGB or Adobe RGB) with its transfer curve, 8 or 16 bit |
@@ -1091,6 +1092,33 @@ concrete. Hue-selective correction cannot separate leaves from wall when both ar
 neutral. The separation is in the negative -- the foliage transmits 0.08 (normalised) less green
 than the tulip patch -- but recovering it means per-channel density curves at conversion, before
 the colour collapses toward neutral. That is a film-profile job, not a look applied afterwards.
+
+### 7.11 Balancing light and dark areas
+
+A slide taken from a dark passage towards a sunlit doorway holds both, but no single tone curve
+shows both: what opens the passage bleaches the doorway. `nv_process::light` runs right after the
+tone stage. It splits the log light of the picture, with a guided filter on a small grid, into the
+lighting (smooth, but with its edges kept, so there are no halos) and the detail on top. The
+lighting is pulled towards middle grey and the detail is left alone. The pull fades to nothing at
+white and at eight stops under the middle: the first version pulled white too, and turned a sunlit
+wall and a wedding dress grey. It follows the lighting, not the pixel, so a small highlight inside
+a merely bright area does come down with that area. Red, green and blue get the same gain, so colours do not shift.
+
+**When it acts.** The strength comes from the film's own light, before any levels, inside the
+picture area: the lighting is split in two where each part is most alike (Otsu), and the distance
+between the two means is measured in stops. Over 39 Kodachromes the doorway had 6.1 and a bright sky
+under a shaded roof 5.3; the other 37 had 4.7 or less, and three scenes of water 0.7 to 1.6.
+Nothing happens up to 4.8, and the strength is whole from 5.3. Measured after the levels, the same
+two slides could not be told from ordinary ones. Only two slides set the upper end, so these
+numbers deserve another look when more such slides have been scanned.
+
+It is measured on slides only, so negatives are left alone. `tiles::freeze` measures the map once for
+the tiles and the loupe, as it does for local contrast. The setting is `light_balance`: on for new
+rolls, off where it is not recorded, so saved rolls keep their look.
+
+It cannot bring back what the film did not record: a wall that is clear film stays white. Scanning
+with less exposure would not help either. Nothing is clipped at the scanner's normal exposure, and
+that is the least it offers (its option is a factor from 1 to 4).
 
 ## 8. User interface
 

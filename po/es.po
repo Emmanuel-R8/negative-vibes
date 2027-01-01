@@ -1130,6 +1130,12 @@ msgstr "Cargando álbumes…"
 msgid "Local Contrast"
 msgstr "Contraste local"
 
+msgid "Balance Light and Dark Areas"
+msgstr "Equilibrar zonas claras y oscuras"
+
+msgid "For a slide with both deep shade and bright sun. Others are left as they are"
+msgstr "Para una diapositiva con sombra profunda y sol fuerte a la vez. Las demás no cambian"
+
 msgid "Local file saved. Immich: {reason}"
 msgstr "Archivo local guardado. Immich · {reason}"
 

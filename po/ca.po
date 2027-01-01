@@ -1130,6 +1130,12 @@ msgstr "S’estan carregant els àlbums…"
 msgid "Local Contrast"
 msgstr "Contrast local"
 
+msgid "Balance Light and Dark Areas"
+msgstr "Equilibra les zones clares i fosques"
+
+msgid "For a slide with both deep shade and bright sun. Others are left as they are"
+msgstr "Per a una diapositiva amb ombra profunda i sol fort alhora. Les altres no canvien"
+
 msgid "Local file saved. Immich: {reason}"
 msgstr "Fitxer local desat. Immich · {reason}"
 

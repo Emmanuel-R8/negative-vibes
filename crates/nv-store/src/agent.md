@@ -132,6 +132,7 @@ for f in roll["frames"]:
 | `usm_enabled`, `usm_amount`, `usm_radius`, `usm_threshold` | Sharpening: percent, pixels, 8-bit levels | off |
 | `noise` | `off`, `light`, `medium` or `strong` | `off` |
 | `local_contrast` | In percent | 0 |
+| `light_balance` | Evens out a slide that has both deep shade and bright sun, and leaves others alone. New rolls start with `true` | false |
 
 `film` is a film profile: `schema`, `id`, `vendor`, `name`, `iso`, `kind`, `base_rgb` (bare film),
 `gamma` and `crosstalk` (how the dyes respond and overlap), `density_max`, `curve_toe` and

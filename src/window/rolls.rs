@@ -198,6 +198,7 @@ impl Window {
                 settings.process.input = Some(profile);
             }
             settings.restore_auto = true;
+            settings.process.light_balance = Some(true);
             settings.process.look = Some(nv_process::params::LOOK_VERSION);
             if self.imp().roll.borrow().is_none()
                 && let Some(params) = self.imp().proc_params.borrow().as_ref()

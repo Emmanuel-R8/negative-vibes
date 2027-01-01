@@ -223,6 +223,7 @@ fn edit_selection_during_scan_and_switch_rolls() {
     check_automatic_curve(&win);
     check_kodachrome_film(&win);
     check_automatic_restore(&win);
+    check_light_balance(&win);
     check_name_default(&win);
     win.close();
     std::fs::remove_dir_all(dir).unwrap();
@@ -1247,6 +1248,26 @@ fn check_automatic_restore(win: &Window) {
     win.restore_automatically();
     assert_eq!((acr(1), row.value()), (0.0, 0.0));
     assert_eq!(says(), tr_format!("Automatic: no fading found in {n} slides", n = 5));
+}
+
+/// Light balance is on for a new roll and off for one that does not record it; the switch sets
+/// it for the roll or the frame, and undo takes it back.
+fn check_light_balance(win: &Window) {
+    let imp = win.imp();
+    let row = imp.light_balance_row.borrow().clone().unwrap();
+    let on = |i: u32| win.effective_params(i).detail.light_balance;
+    win.load_params_for(Some(1));
+    assert!(on(1) && on(2) && row.is_active(), "a new roll starts with it on");
+    imp.roll.borrow_mut().as_mut().unwrap().settings.process.light_balance = None;
+    win.load_params_for(Some(1));
+    assert!(!on(1) && !row.is_active(), "a roll from before keeps its look");
+    for scope in [history::Scope::Frame, history::Scope::Roll] {
+        win.set_scope(scope);
+        row.set_active(true);
+        assert_eq!((on(1), on(2)), (true, scope == history::Scope::Roll), "{scope:?}");
+        win.do_undo();
+        assert!(!on(1) && !on(2) && !row.is_active(), "{scope:?}");
+    }
 }
 
 /// Preferences' File Name Default button puts back the built-in name and saves it.
