@@ -457,6 +457,7 @@ Roll 2026-10-06 21-04-12.nvroll/
 ├─ history.json           undo history, the last 30 steps per frame
 ├─ session.json           where the person was: selection, view, zoom, page, closed suggestions
 ├─ exports.json           what was exported, where
+├─ AGENT.md               what all this is and how the pictures are made, written once (`nv-store/src/agent.md`)
 ├─ exported/              the exports, unless another folder was chosen (made when first needed)
 └─ google-photos.json     the roll's album (only if uploaded)
 ```
@@ -467,6 +468,15 @@ the roll by default. A folder chosen in the preferences or the export dialog win
 never stored, so it follows the roll when the roll moves. With no roll open, exports go to
 `~/Pictures/Scans/<roll>`. Deleting a roll's folder deletes its exports too. Rolls save themselves
 (§6.4).
+
+**The folder may be renamed or moved,** open or not. The app holds the open roll's folder itself
+(`nv_export::Folder`, by `/proc/self/fd`), asks it for its present name before each save, scan and
+export and when the window becomes active, and finishes a file that is being written under the new
+name. Paths inside a roll are stored relative to it: the export folder, and the files in
+`exports.json`. Full paths from older versions are found again when the file is there and as long as
+it was. At start the last roll is looked for by its id in the same library folder. The name shown in
+the app is `name` in `roll.json`, not the folder's. Holding the folder keeps a removable drive busy
+while the roll is open.
 
 **A saved roll keeps its look.** The same roll must show the same picture in any later version, so
 everything a render depends on is either in the roll or pinned:

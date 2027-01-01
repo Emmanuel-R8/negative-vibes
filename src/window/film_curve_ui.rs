@@ -287,7 +287,7 @@ impl Ui {
 impl Ui {
     /// Still open, and still the roll it was opened on.
     fn alive(&self) -> bool {
-        !self.closed.get() && self.win.upgrade().is_some_and(|w| w.imp().roll_root.borrow().as_deref() == Some(self.root.as_path()))
+        !self.closed.get() && self.win.upgrade().is_some_and(|w| w.is_open_roll(Some(&self.root)))
     }
 
     /// The view of the picture shown, on the rings' area.

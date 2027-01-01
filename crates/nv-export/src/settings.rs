@@ -165,7 +165,8 @@ pub struct ExportSettings {
     pub embed_profile: bool,
     /// Where files go. `None` is the [`ROLL_EXPORT_FOLDER`] inside the roll's folder, or
     /// `~/Pictures/Scans/<roll>` when no roll is open. Never store the resolved path: it must
-    /// follow the roll when the roll moves.
+    /// follow the roll when the roll moves. For the same reason a folder chosen inside the roll
+    /// is stored as a relative path, from the roll's folder.
     pub folder: Option<std::path::PathBuf>,
     /// See [`crate::naming`].
     pub template: String,

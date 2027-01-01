@@ -55,6 +55,8 @@ pub struct FilmPoint {
 #[serde(default)]
 pub struct WindowSession {
     pub last_roll: Option<PathBuf>,
+    /// Its `Roll.id`, to find it again when its folder was renamed.
+    pub last_roll_id: Option<String>,
     /// Zero when unknown.
     pub width: i32,
     pub height: i32,
@@ -183,7 +185,15 @@ mod tests {
     #[test]
     fn window_session_round_trips() {
         let path = temp_dir("window").join("window.json");
-        let session = WindowSession { last_roll: Some("/x/roll".into()), width: 1200, height: 800, maximised: true, frames_shown: Some(false), inspector_shown: Some(true) };
+        let session = WindowSession {
+            last_roll: Some("/x/roll".into()),
+            last_roll_id: Some("id".into()),
+            width: 1200,
+            height: 800,
+            maximised: true,
+            frames_shown: Some(false),
+            inspector_shown: Some(true),
+        };
         save_to(&path, &session).expect("save");
         assert_eq!(load_from::<WindowSession>(&path), session);
     }

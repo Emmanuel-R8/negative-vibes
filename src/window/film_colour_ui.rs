@@ -243,7 +243,7 @@ struct Ui {
 impl Ui {
     /// Still the dialog's roll, and still open.
     fn alive(&self) -> bool {
-        !self.closed.get() && self.win.upgrade().is_some_and(|w| w.imp().roll_root.borrow().as_deref() == Some(self.root.as_path()))
+        !self.closed.get() && self.win.upgrade().is_some_and(|w| w.is_open_roll(Some(&self.root)))
     }
 }
 
@@ -521,7 +521,7 @@ impl Window {
     /// and Fit Colour Curve. The change is one undo step. Refuses when the
     /// open roll is not `root`.
     pub(super) fn apply_film(&self, root: &Path, density: Option<[f32; 3]>, curve: Option<FilmCurve>, indices: &[u32], message: &str) -> bool {
-        if self.imp().roll_root.borrow().as_deref() != Some(root) {
+        if !self.is_open_roll(Some(root)) {
             self.show_toast(tr("The open roll changed, so the film colour was not applied"));
             return false;
         }
@@ -563,11 +563,10 @@ impl Window {
     /// Undo (or, with `redo`, redo) the last film colour change if it is the
     /// next step. Returns false when it is not, and the other edits go on.
     pub(super) fn film_step(&self, redo: bool) -> bool {
-        let root_now = self.imp().roll_root.borrow().clone();
         let step = {
             let mut slots = self.imp().film_undo.borrow_mut();
             let slot = if redo { &mut slots.redo } else { &mut slots.undo };
-            if slot.as_ref().is_some_and(|s| Some(&s.root) == root_now.as_ref()) { slot.take() } else { None }
+            if slot.as_ref().is_some_and(|s| self.is_open_roll(Some(&s.root))) { slot.take() } else { None }
         };
         let Some(step) = step else { return false };
 

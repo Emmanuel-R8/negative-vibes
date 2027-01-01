@@ -19,6 +19,7 @@ use nv_process::tiles::{TILE, render_toned_region_straightened};
 use nv_process::{Orientation, ProcessParams};
 
 use crate::colour::{ColourSpace, GREY_GAMMA};
+use crate::folder::write_whole;
 use crate::icc;
 use crate::resize::Downscaler;
 use crate::settings::{ExportFormat, ExportSettings};
@@ -329,20 +330,9 @@ pub fn export_image_full(
     // The picture the orientation makes, and the size it is exported at.
     let (pw, ph) = orientation.output_size(sw, sh);
     let (w, h) = s.size.dims(pw, ph);
-    let part = temp_name(dest);
-
-    let result = write_file(raw, frozen, orientation, angle_deg, xmp, &s, &part, (pw, ph), (w, h), progress, cancel);
-    match result {
-        Ok(()) => {
-            std::fs::rename(&part, dest)?;
-            let bytes = std::fs::metadata(dest)?.len();
-            Ok(ExportReport { width: w as u32, height: h as u32, path: dest.to_owned(), bytes })
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
-        }
-    }
+    let ((), path) = write_whole(dest, |part| write_file(raw, frozen, orientation, angle_deg, xmp, &s, part, (pw, ph), (w, h), progress, cancel))?;
+    let bytes = std::fs::metadata(&path)?.len();
+    Ok(ExportReport { width: w as u32, height: h as u32, path, bytes })
 }
 
 /// The raw scan as a linear DNG: the frame's orientation rides along as a
@@ -357,21 +347,11 @@ fn export_dng(
     progress: &dyn Fn(f32),
     cancel: &AtomicBool,
 ) -> Result<ExportReport, ExportError> {
-    let part = temp_name(dest);
-    let result = (|| {
-        let file = BufWriter::new(File::create(&part)?);
+    let ((width, height), path) = write_whole(dest, |part| {
+        let file = BufWriter::new(File::create(part)?);
         crate::dng::write_dng(file, raw, orientation, frozen.input.as_ref(), &dng.cloned().unwrap_or_else(crate::dng::DngInfo::plain), xmp, progress, cancel)
-    })();
-    match result {
-        Ok((width, height)) => {
-            std::fs::rename(&part, dest)?;
-            Ok(ExportReport { width, height, path: dest.to_owned(), bytes: std::fs::metadata(dest)?.len() })
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
-        }
-    }
+    })?;
+    Ok(ExportReport { width, height, bytes: std::fs::metadata(&path)?.len(), path })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -589,9 +569,8 @@ pub fn write_scan_tiff(buf: &FrameBuf, ir: Option<&FrameBuf>, dest: &Path, compr
         return Err(bad("incomplete infrared data".into()));
     }
 
-    let part = temp_name(dest);
-    let write = || -> Result<(), ExportError> {
-        let file = BufWriter::new(File::create(&part)?);
+    let write = |part: &Path| -> Result<(), ExportError> {
+        let file = BufWriter::new(File::create(part)?);
         let mut tiff = TiffWriter::new(file, w as u32, h as u32, out_channels as u16, depth as u16, compression, TIFF_STRIP_ROWS, None)?;
         let sample = |b: &[u8], i: usize| -> u16 { if depth == 16 { u16::from_ne_bytes([b[i * 2], b[i * 2 + 1]]) } else { b[i] as u16 } };
         let mut y = 0;
@@ -621,11 +600,5 @@ pub fn write_scan_tiff(buf: &FrameBuf, ir: Option<&FrameBuf>, dest: &Path, compr
         tiff.finish()?;
         Ok(())
     };
-    match write() {
-        Ok(()) => Ok(std::fs::rename(&part, dest)?),
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
-        }
-    }
+    write_whole(dest, write).map(|_| ())
 }

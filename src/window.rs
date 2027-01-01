@@ -243,6 +243,10 @@ pub(crate) mod imp {
         pub frame_overlay: RefCell<Option<gtk::DrawingArea>>,
         /// Folder of the open roll on disk, if it has one.
         pub roll_root: RefCell<Option<std::path::PathBuf>>,
+        /// The open roll's folder, held so that it is found again when it is renamed.
+        pub roll_folder: RefCell<Option<std::sync::Arc<nv_store::Folder>>>,
+        /// What the open roll's folder was called earlier in this session.
+        pub roll_former: RefCell<Vec<std::path::PathBuf>>,
         /// File the canvas currently shows, so picking another frame cut from
         /// the same preview does not reload it.
         pub displayed_file: RefCell<Option<std::path::PathBuf>>,
@@ -1054,6 +1058,8 @@ impl Window {
         let win_weak = self.downgrade();
         self.connect_is_active_notify(move |_| {
             if let Some(win) = win_weak.upgrade() {
+                // Coming back from a file manager.
+                win.follow_roll();
                 win.refresh_button_watch();
             }
         });
@@ -2910,6 +2916,7 @@ impl Window {
         let has_ir = ir.is_some() || buf.channels == 4;
         let dpi = self.imp().acquisition_dpi.get();
         let frame_idx = self.imp().scan_target.get();
+        self.follow_roll();
         let root = self.imp().roll_root.borrow().clone();
         let (Some(frame_idx), Some(root)) = (frame_idx, root) else {
             self.show_toast(tr("Scan finished but there is no roll to save it in"));
@@ -3064,6 +3071,8 @@ impl Window {
         }
     }
     fn save_roll(&self) -> Option<()> {
+        self.follow_roll();
+        self.settle_export_folder();
         let root = self.imp().roll_root.borrow().clone()?;
         let roll = self.imp().roll.borrow().clone()?;
         if let Err(e) = RollStore::from_parts(root.clone(), roll).save() {

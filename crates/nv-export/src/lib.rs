@@ -11,6 +11,7 @@ pub mod colour;
 pub mod dng;
 pub mod encode;
 pub mod exif;
+mod folder;
 pub mod icc;
 pub mod metadata;
 pub mod naming;
@@ -20,5 +21,6 @@ mod tiff;
 
 pub use colour::ColourSpace;
 pub use encode::{ExportError, ExportReport, copy_raw, export_dust_pair, export_image, export_image_full, export_image_straightened, export_image_with, write_scan_tiff};
+pub use folder::Folder;
 pub use naming::{NameContext, NameError, render_template, unique_path};
 pub use settings::{Compression, ExportFormat, ExportSettings, OutputSize, Purpose};

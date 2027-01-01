@@ -46,7 +46,8 @@ pub struct JobInfo {
     pub id: u64,
     pub frame: u32,
     pub frame_id: String,
-    pub roll_root: std::path::PathBuf,
+    /// The roll's folder, which may be renamed, or closed, while the job waits.
+    pub folder: std::sync::Arc<nv_store::Folder>,
     pub roll_id: String,
     pub settings: ExportSettings,
     pub label: String,
@@ -220,7 +221,8 @@ impl Window {
     /// Where exports go: the chosen folder, else the roll's default folder.
     pub(super) fn export_folder(&self, settings: &ExportSettings) -> std::path::PathBuf {
         match &settings.folder {
-            Some(folder) => folder.clone(),
+            // A folder inside the roll is kept relative to it; `join` leaves a full path as it is.
+            Some(folder) => self.imp().roll_root.borrow().as_ref().map_or_else(|| folder.clone(), |root| root.join(folder)),
             None => default_export_dir(self.imp().roll_root.borrow().as_deref(), &self.roll_name()),
         }
     }
@@ -291,7 +293,7 @@ impl Window {
             let frames = frames.to_vec();
             let original = self.imp().roll_root.borrow().clone();
             self.with_google_token(move |win| {
-                if *win.imp().roll_root.borrow() == original {
+                if win.is_open_roll(original.as_deref()) {
                     win.queue_destinations(&frames, immich.clone(), omit_location);
                 } else {
                     win.show_toast(tr("The roll changed before export could start"));
@@ -311,7 +313,9 @@ impl Window {
 
     fn enqueue_frames(&self, frames: &[u32], settings: ExportSettings, immich: Option<crate::immich::Destination>, omit_location: bool, dust_pair: bool) {
         let Some(queue) = self.imp().export_queue.get() else { return };
+        self.follow_roll();
         let Some(roll_root) = self.imp().roll_root.borrow().clone() else { return };
+        let Some(folder) = self.imp().roll_folder.borrow().clone() else { return };
         let Some(roll_id) = self.imp().roll.borrow().as_ref().map(|r| r.id.clone()) else { return };
         let mut no_upload = false;
         let dir = self.export_folder(&settings);
@@ -355,7 +359,7 @@ impl Window {
                 id,
                 frame: idx,
                 frame_id: self.frame_id(idx).unwrap_or_default(),
-                roll_root: roll_root.clone(),
+                folder: folder.clone(),
                 roll_id: roll_id.clone(),
                 settings: file_settings.clone(),
                 label: label.clone(),
@@ -380,6 +384,7 @@ impl Window {
                 dng,
                 settings: file_settings,
                 dust_pair,
+                roll: Some((roll_root.clone(), folder.clone())),
                 replace: nv_store::previous_export(&earlier, idx, &self.frame_id(idx).unwrap_or_default(), &dir, &stem, settings.format.extension()),
                 dir: dir.clone(),
                 stem,
@@ -484,7 +489,7 @@ impl Window {
             }
             ExportEvent::AlbumCreated { title, id, job_id } => {
                 if let Some(job) = self.imp().export_jobs.borrow().iter().find(|j| j.id == job_id) {
-                    self.remember_album(&job.roll_root, &title, &id);
+                    self.remember_album(&job.folder.now(), &title, &id);
                 }
             }
             ExportEvent::UploadFailed { id, message, sign_in_needed } => {
@@ -548,16 +553,18 @@ impl Window {
         };
         // A queued job outlives the open document. Never let a matching
         // frame number in another roll receive the completion or the log.
-        if self.imp().roll_root.borrow().as_ref() == Some(&job.roll_root) {
+        self.follow_roll();
+        let root = job.folder.now();
+        if self.imp().roll_root.borrow().as_ref() == Some(&root) {
             if self.imp().roll.borrow_mut().as_mut().is_some_and(mark) {
-                let store = RollStore::from_parts(job.roll_root.clone(), Roll::new(""));
+                let store = RollStore::from_parts(root, Roll::new(""));
                 if let Err(e) = store.record_export(&record) {
                     self.show_toast(&tr_format!("Could not record the export: {e}", e = e));
                 }
                 self.refresh_frame_row(job.frame);
                 self.schedule_autosave();
             }
-        } else if let Ok(mut store) = RollStore::open(&job.roll_root)
+        } else if let Ok(mut store) = RollStore::open(&root)
             && mark(&mut store.roll)
             && let Err(e) = store.save().and_then(|_| store.record_export(&record))
         {

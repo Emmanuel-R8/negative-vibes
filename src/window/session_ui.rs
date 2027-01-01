@@ -30,6 +30,15 @@ pub struct PendingView {
     pub centre: Option<[f64; 2]>,
 }
 
+/// Where the roll that was last at `root` is: there, or under another name in the same folder.
+pub(super) fn last_roll_now(root: &Path, id: Option<&str>) -> Option<std::path::PathBuf> {
+    let there = RollStore::open(root).ok();
+    if there.as_ref().is_some_and(|s| id.is_none_or(|id| s.roll.id == id)) {
+        return Some(root.to_owned());
+    }
+    id.and_then(|id| nv_store::find_roll(root.parent()?, id)).or_else(|| there.map(|_| root.to_owned()))
+}
+
 impl Window {
     /// The roll's view as it is now, with frames named by id.
     pub(super) fn roll_session(&self) -> RollSession {
@@ -82,6 +91,7 @@ impl Window {
 
     /// Write the view of the open roll, if one is open.
     pub(super) fn save_view_now(&self) {
+        self.follow_roll();
         let root = self.imp().roll_root.borrow().clone();
         if let Some(root) = root {
             self.save_roll_session(&root);
@@ -211,8 +221,12 @@ impl Window {
         // Not the present size: GTK keeps this one as it was before maximising,
         // and counts the shadow the way setting it does.
         let (width, height) = self.default_size();
-        let session =
-            WindowSession { last_roll: imp.roll_root.borrow().clone().or(previous.last_roll), width, height, maximised: self.is_maximized(), frames_shown, inspector_shown };
+        let id = imp.roll.borrow().as_ref().map(|r| r.id.clone());
+        let (last_roll, last_roll_id) = match imp.roll_root.borrow().clone() {
+            Some(root) => (Some(root), id),
+            None => (previous.last_roll, previous.last_roll_id),
+        };
+        let session = WindowSession { last_roll, last_roll_id, width, height, maximised: self.is_maximized(), frames_shown, inspector_shown };
         if let Err(e) = session::save_window(&session) {
             eprintln!("nv: could not save the window: {e}");
         }
@@ -224,11 +238,11 @@ impl Window {
         if headless() || self.should_show_guide() {
             return;
         }
-        let Some(root) = session::load_window().last_roll else { return };
-        if RollStore::open(&root).is_err() {
-            self.show_toast(tr("The last roll could not be found"));
-            return;
+        let last = session::load_window();
+        let Some(root) = last.last_roll else { return };
+        match last_roll_now(&root, last.last_roll_id.as_deref()) {
+            Some(root) => self.open_roll_at(&root),
+            None => self.show_toast(tr("The last roll could not be found")),
         }
-        self.open_roll_at(&root);
     }
 }

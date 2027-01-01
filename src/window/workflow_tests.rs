@@ -1067,6 +1067,8 @@ fn check_default_export_folder(win: &Window) {
     dialog.close();
     imp.roll.borrow_mut().as_mut().unwrap().settings.export.replace_previous = false;
 
+    check_renamed_folder(win, &root, &photo);
+
     let chosen = root.join("chosen");
     imp.roll.borrow_mut().as_mut().unwrap().settings.export.folder = Some(chosen.clone());
     assert_eq!(win.export_folder(&win.export_settings()), chosen, "a chosen folder wins");
@@ -1077,6 +1079,59 @@ fn check_default_export_folder(win: &Window) {
     let moved = imp.roll_root.borrow().clone().unwrap();
     assert_eq!(win.export_folder(&win.export_settings()), moved.join(nv_export::settings::ROLL_EXPORT_FOLDER), "the next roll's own folder");
     assert_ne!(moved, root);
+}
+
+/// Somebody renames the roll's folder in a file manager while it is open here.
+fn check_renamed_folder(win: &Window, root: &std::path::Path, photo: &std::path::Path) {
+    let imp = win.imp();
+    let new = root.with_file_name("Renamed in Files.nvroll");
+    let export = |win: &Window| {
+        let n = imp.export_jobs.borrow().len();
+        win.queue_export(&[1]);
+        wait_for(|| !win.exports_active());
+        let super::export::JobState::Done(p) = imp.export_jobs.borrow()[n].state.clone() else { panic!("not written") };
+        p
+    };
+    let inside = photo.strip_prefix(root).unwrap();
+    imp.roll.borrow_mut().as_mut().unwrap().settings.export.replace_previous = true;
+
+    // Saving goes to the folder, not to its old name.
+    std::fs::rename(root, &new).unwrap();
+    win.save_roll().expect("saved");
+    assert_eq!(imp.roll_root.borrow().as_deref(), Some(new.as_path()));
+    assert!(win.is_open_roll(Some(root)), "a window opened before the rename goes on");
+    assert!(win.frame_source(1).unwrap().path.starts_with(&new) && win.frame_source(1).unwrap().path.is_file());
+    assert_eq!(export(win), new.join(inside), "the earlier export is known under the new name");
+
+    // Exporting straight after a rename, with no save between.
+    std::fs::rename(&new, root).unwrap();
+    assert_eq!(export(win), photo);
+    assert!(!new.exists(), "the old folder is not made again");
+
+    // And a rename while the job is under way.
+    let n = imp.export_jobs.borrow().len();
+    win.queue_export(&[1]);
+    std::fs::rename(root, &new).unwrap();
+    wait_for(|| !win.exports_active());
+    let super::export::JobState::Done(p) = imp.export_jobs.borrow()[n].state.clone() else { panic!("not written: {:?}", imp.export_jobs.borrow()[n].state) };
+    assert_eq!(p, new.join(inside));
+    assert!(!root.exists(), "the old folder is not made again");
+
+    // A chosen folder inside the roll is kept by its place in it.
+    imp.roll.borrow_mut().as_mut().unwrap().settings.export.folder = Some(new.join("chosen"));
+    win.save_roll().unwrap();
+    let saved = RollStore::open(&new).unwrap().roll;
+    assert_eq!(saved.settings.export.folder, Some("chosen".into()));
+    assert_eq!(win.export_folder(&win.export_settings()), new.join("chosen"));
+
+    // At the next start the last roll is found by its id.
+    assert_eq!(super::session_ui::last_roll_now(root, Some(&saved.id)), Some(new.clone()));
+    assert_eq!(super::session_ui::last_roll_now(root, None), None);
+
+    std::fs::rename(&new, root).unwrap();
+    let mut roll = imp.roll.borrow_mut();
+    let export = &mut roll.as_mut().unwrap().settings.export;
+    (export.folder, export.replace_previous) = (None, false);
 }
 
 /// A Kodachrome roll with no film named is "Kodachrome" in the files; a film the

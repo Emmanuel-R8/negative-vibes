@@ -100,6 +100,7 @@ impl Window {
             return None;
         }
         let root = self.imp().roll_root.borrow().clone()?;
+        let root = self.imp().roll_folder.borrow().as_ref().map_or(root, |f| f.now());
         Some(root.join("raw").join(name))
     }
 
@@ -590,7 +591,7 @@ impl Window {
         glib::MainContext::default().spawn_local(async move {
             for (idx, version) in jobs {
                 let Some(win) = weak.upgrade() else { return };
-                if *win.imp().roll_root.borrow() != root {
+                if !win.is_open_roll(root.as_deref()) {
                     return;
                 }
                 if win.imp().thumb_version.borrow().get(&idx) != Some(&version) {
@@ -607,7 +608,7 @@ impl Window {
                 let rendered = gio::spawn_blocking(move || render_pair(left, right, params)).await;
                 let Some(win) = weak.upgrade() else { return };
                 if let Ok((scanned, corrected)) = rendered
-                    && *win.imp().roll_root.borrow() == root
+                    && win.is_open_roll(root.as_deref())
                     && win.frame_id(idx).as_ref() == Some(&id)
                     && win.imp().thumb_version.borrow().get(&idx) == Some(&version)
                 {
@@ -657,6 +658,7 @@ impl Window {
     /// selected frame and canvas may change at any point in this function.
     pub(super) fn adopt_preview(&self) {
         let imp = self.imp();
+        self.follow_roll();
         let (Some(idx), Some(root), Some(buf)) = (imp.scan_target.get(), imp.roll_root.borrow().clone(), imp.incoming_buf.take()) else {
             self.end_batch();
             self.abort_acquisition();
@@ -855,6 +857,7 @@ impl Window {
 
     pub(super) fn delete_frames(&self, targets: &[u32]) {
         let imp = self.imp();
+        self.follow_roll();
         let Some(mut roll) = imp.roll.borrow().clone() else { return };
         let Some(root) = imp.roll_root.borrow().clone() else { return };
         self.forget_film_steps();

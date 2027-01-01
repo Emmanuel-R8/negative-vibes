@@ -24,6 +24,55 @@ impl Window {
         true
     }
 
+    /// Find the open roll's folder again after somebody renamed or moved it. Without this, saving
+    /// would fail and an export would make the old folder again beside the real one.
+    pub(super) fn follow_roll(&self) {
+        let imp = self.imp();
+        let Some(now) = imp.roll_folder.borrow().as_ref().map(|f| f.now()) else { return };
+        let Some(old) = imp.roll_root.borrow().clone().filter(|r| *r != now) else { return };
+        self.settle_export_folder();
+        imp.roll_root.replace(Some(now.clone()));
+        imp.roll_former.borrow_mut().push(old.clone());
+        let moved = |p: &Path| p.strip_prefix(&old).ok().map(|rest| now.join(rest));
+        let closed = imp.suggest_closed.take();
+        imp.suggest_closed.replace(closed.into_iter().map(|(r, i)| (if r.as_ref() == Some(&old) { Some(now.clone()) } else { r }, i)).collect());
+        if let Some(offer) = imp.suggestion.borrow_mut().as_mut()
+            && offer.key.0.as_ref() == Some(&old)
+        {
+            offer.key.0 = Some(now.clone());
+        }
+        let shown = imp.displayed_file.borrow().as_deref().and_then(moved);
+        if shown.is_some() {
+            imp.displayed_file.replace(shown);
+        }
+        for job in imp.export_jobs.borrow_mut().iter_mut() {
+            if let super::export::JobState::Done(path) = &mut job.state
+                && let Some(p) = moved(path)
+            {
+                *path = p;
+            }
+        }
+        self.refresh_queue_ui();
+        self.save_window_session();
+    }
+
+    /// Whether `root` is, or was earlier in this session, the open roll's folder.
+    pub(super) fn is_open_roll(&self, root: Option<&Path>) -> bool {
+        let imp = self.imp();
+        imp.roll_root.borrow().as_deref() == root || root.is_some_and(|r| imp.roll_former.borrow().iter().any(|f| f == r))
+    }
+
+    /// Name an export folder inside the roll from the roll's folder, so that it follows a rename.
+    pub(super) fn settle_export_folder(&self) {
+        let imp = self.imp();
+        let root = imp.roll_root.borrow().clone();
+        if let (Some(root), Some(roll)) = (root, imp.roll.borrow_mut().as_mut())
+            && let Some(inside) = roll.settings.export.folder.as_ref().filter(|f| f.is_absolute()).and_then(|f| nv_store::inside_roll(&root, f))
+        {
+            roll.settings.export.folder = Some(inside);
+        }
+    }
+
     pub(super) fn save_before_switch(&self) -> bool {
         if let Some(id) = self.imp().autosave_id.take() {
             id.remove();
@@ -200,7 +249,10 @@ impl Window {
             self.show_toast(tr("This roll was made with a newer version. It may look different here."));
         }
         imp.roll.replace(Some(roll));
+        imp.roll_folder.replace(Some(std::sync::Arc::new(nv_store::Folder::open(&root))));
+        imp.roll_former.borrow_mut().clear();
         imp.roll_root.replace(Some(root));
+        self.settle_export_folder();
         // Zoom belongs to the picture on the canvas, not to the roll: start each roll at fit.
         self.set_zoom(None);
         self.select_only(None);

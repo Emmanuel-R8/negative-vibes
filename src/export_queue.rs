@@ -49,6 +49,9 @@ pub struct ExportJob {
     /// Folder (created if missing) and file name without extension.
     pub dir: PathBuf,
     pub stem: String,
+    /// The roll's folder and what it was called when the paths here were made. It may be renamed
+    /// while the job waits.
+    pub roll: Option<(PathBuf, std::sync::Arc<nv_store::Folder>)>,
     /// Write over this file, an earlier export of the same frame, instead of finding a free name.
     pub replace: Option<PathBuf>,
     /// Send the file to Google Photos once it is written.
@@ -258,8 +261,9 @@ fn worker(rx: Receiver<Cmd>, events: Sender<ExportEvent>, control: Arc<Control>,
 
 fn run(job: &ExportJob, events: &Sender<ExportEvent>, cancel: &AtomicBool) -> Result<(ExportReport, Option<PathBuf>), nv_export::ExportError> {
     let io = |e: String| nv_export::ExportError::Io(std::io::Error::other(e));
-    std::fs::create_dir_all(&job.dir)?;
-    let raw = nv_store::RawReader::read(&job.raw).map_err(|e| io(format!("could not read the scan: {e}")))?;
+    let now = |p: &std::path::Path| job.roll.as_ref().map_or_else(|| p.to_owned(), |(was, folder)| folder.follow(was, p));
+    std::fs::create_dir_all(now(&job.dir))?;
+    let raw = nv_store::RawReader::read(&now(&job.raw)).map_err(|e| io(format!("could not read the scan: {e}")))?;
 
     let mut params = job.params.clone();
     params.conversion.region = None;
@@ -290,13 +294,13 @@ fn run(job: &ExportJob, events: &Sender<ExportEvent>, cancel: &AtomicBool) -> Re
         }
     };
     if job.dust_pair {
-        return nv_export::export_dust_pair(&raw, &params, job.orientation, job.angle, &job.dir, &job.stem, &progress, cancel).map(|(photo, mask)| (photo, Some(mask)));
+        return nv_export::export_dust_pair(&raw, &params, job.orientation, job.angle, &now(&job.dir), &job.stem, &progress, cancel).map(|(photo, mask)| (photo, Some(mask)));
     }
     // The measured values are fixed from a reduced copy, as in the editor.
     let proxy = Proxy::from_raw(&raw, DEFAULT_PROXY_PIXELS);
     let frozen = freeze(&proxy, &params);
     // The file is written beside the old one and takes its place only when complete.
-    let dest = job.replace.clone().unwrap_or_else(|| unique_path(&job.dir, &job.stem, job.settings.format.extension()));
+    let dest = job.replace.as_deref().map(now).unwrap_or_else(|| unique_path(&now(&job.dir), &job.stem, job.settings.format.extension()));
     export_image_full(&raw, &frozen, job.orientation, job.angle, job.xmp.as_deref(), job.dng.as_ref(), &job.settings, &dest, &progress, cancel).map(|report| (report, None))
 }
 
@@ -325,6 +329,7 @@ mod tests {
             dust_pair: false,
             dir: dir.to_owned(),
             stem: "roll-01".into(),
+            roll: None,
             replace: None,
             upload: None,
         }

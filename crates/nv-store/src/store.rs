@@ -3,12 +3,15 @@ use std::path::{Path, PathBuf};
 
 const ROLL_JSON: &str = "roll.json";
 const EXPORTS_JSON: &str = "exports.json";
+/// What the folder holds and how its pictures are made, for whoever opens it without the app.
+const GUIDE: &str = "AGENT.md";
 
 /// One finished export.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExportRecord {
     pub frame: u32,
-    /// Full path of the file written.
+    /// The file written. In `exports.json` a file inside the roll is named from the roll's folder,
+    /// so that the folder can be renamed; [`RollStore::exports`] gives full paths.
     pub file: String,
     pub width: u32,
     pub height: u32,
@@ -44,6 +47,32 @@ pub fn previous_export(records: &[ExportRecord], frame: u32, frame_id: &str, dir
     records.iter().rev().map(|r| PathBuf::from(&r.file)).find(|p| same_name(p) && ours(p))
 }
 
+/// What `path` is called from the roll's folder, when it is inside it: also when it was written
+/// down in full before the folder was renamed, and the same thing is found under the new name.
+pub fn inside_roll(root: &Path, path: &Path) -> Option<PathBuf> {
+    if path.is_relative() {
+        return Some(path.to_owned());
+    }
+    if let Ok(rest) = path.strip_prefix(root) {
+        return Some(rest.to_owned());
+    }
+    if path.exists() {
+        return None;
+    }
+    let mut parts = path.components();
+    parts.by_ref().find(|c| Path::new(c.as_os_str()).extension().is_some_and(|e| e == "nvroll"))?;
+    let rest = parts.as_path().to_owned();
+    (!rest.as_os_str().is_empty() && root.join(&rest).exists()).then_some(rest)
+}
+
+/// The roll with this id among the folders in `library`, for one that was renamed there. Of
+/// several copies, the one saved last.
+pub fn find_roll(library: &Path, id: &str) -> Option<PathBuf> {
+    let saved = |root: &Path| std::fs::metadata(root.join(ROLL_JSON)).and_then(|m| m.modified()).ok();
+    let rolls = std::fs::read_dir(library).ok()?.flatten().map(|e| e.path());
+    rolls.filter(|p| saved(p).is_some() && RollStore::open(p).is_ok_and(|s| s.roll.id == id)).max_by_key(|p| saved(p))
+}
+
 /// Manages a roll folder on disk.
 pub struct RollStore {
     root: PathBuf,
@@ -72,6 +101,7 @@ impl RollStore {
         };
         std::fs::create_dir_all(root.join("raw"))?;
         std::fs::create_dir_all(root.join("thumbs"))?;
+        std::fs::write(root.join(GUIDE), include_str!("agent.md"))?;
 
         let store = Self { root, roll: Roll::new(name) };
         store.save()?;
@@ -105,7 +135,11 @@ impl RollStore {
     pub fn record_export(&self, record: &ExportRecord) -> Result<()> {
         let path = self.root.join(EXPORTS_JSON);
         let mut all: Vec<ExportRecord> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        all.push(record.clone());
+        let mut record = record.clone();
+        if let Ok(inside) = Path::new(&record.file).strip_prefix(&self.root) {
+            record.file = inside.to_string_lossy().into_owned();
+        }
+        all.push(record);
         let tmp = self.root.join(".exports.json.tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(&all)?)?;
         std::fs::rename(&tmp, path)?;
@@ -114,7 +148,17 @@ impl RollStore {
 
     /// Everything exported so far, oldest first.
     pub fn exports(&self) -> Vec<ExportRecord> {
-        std::fs::read(self.root.join(EXPORTS_JSON)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+        let mut all: Vec<ExportRecord> = std::fs::read(self.root.join(EXPORTS_JSON)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        for r in &mut all {
+            let written = Path::new(&r.file);
+            let Some(here) = inside_roll(&self.root, written).map(|rest| self.root.join(rest)) else { continue };
+            // A full path from before a rename is only taken for the file of that name here when
+            // it is as long as the one that was written.
+            if written.is_relative() || written == here || std::fs::metadata(&here).is_ok_and(|m| m.len() == r.bytes) {
+                r.file = here.to_string_lossy().into_owned();
+            }
+        }
+        all
     }
 
     pub fn root(&self) -> &Path {
@@ -173,6 +217,88 @@ mod tests {
         assert!(second.roll.frames.is_empty());
         assert_eq!(RollStore::open(first.root()).unwrap().roll.frames[0].label.as_deref(), Some("Platja"));
         assert!(RollStore::create(&dir, " ").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_roll_folder_can_be_renamed() {
+        let dir = std::env::temp_dir().join(format!("nv-store-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = RollStore::create(&dir, "r").unwrap();
+        let old = store.root().to_owned();
+        std::fs::create_dir(old.join("exported")).unwrap();
+        for (name, text) in [("1.png", "one"), ("2.png", "two"), ("3.png", "another")] {
+            std::fs::write(old.join("exported").join(name), text).unwrap();
+        }
+        let rec = |frame, file: PathBuf| ExportRecord {
+            frame,
+            file: file.to_string_lossy().into_owned(),
+            width: 1,
+            height: 1,
+            bytes: 3,
+            at: String::new(),
+            settings: Default::default(),
+            frame_id: String::new(),
+        };
+        store.record_export(&rec(1, old.join("exported/1.png"))).unwrap();
+        let text = std::fs::read_to_string(old.join(EXPORTS_JSON)).unwrap();
+        assert!(text.contains("\"exported/1.png\"") && !text.contains("r.nvroll"), "{text}");
+        // Older versions wrote the full path.
+        let mut all: Vec<ExportRecord> = serde_json::from_str(&text).unwrap();
+        all.extend([rec(2, old.join("exported/2.png")), rec(3, old.join("exported/3.png"))]);
+        std::fs::write(old.join(EXPORTS_JSON), serde_json::to_vec(&all).unwrap()).unwrap();
+
+        let new = dir.join("A new name");
+        std::fs::rename(&old, &new).unwrap();
+        let back = RollStore::open(&new).unwrap();
+        let exported = new.join("exported");
+        let found = |n: u32| previous_export(&back.exports(), n, "", &exported, &n.to_string(), "png");
+        assert_eq!((found(1), found(2)), (Some(exported.join("1.png")), Some(exported.join("2.png"))));
+        assert_eq!(found(3), None, "not the length that was written: not ours to replace");
+        assert_eq!(inside_roll(&new, &old.join("exported")), Some("exported".into()));
+        assert_eq!(inside_roll(&new, &old.join("nowhere")), None);
+        assert_eq!(inside_roll(&new, Path::new("/")), None, "a folder elsewhere stays as it is");
+
+        assert_eq!(find_roll(&dir, &back.roll.id), Some(new.clone()));
+        assert_eq!(find_roll(&dir, "no such id"), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The guide in every roll names every field a person can meet in its files.
+    #[test]
+    fn the_guide_explains_every_field() {
+        let dir = std::env::temp_dir().join(format!("nv-store-guide-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut store = RollStore::create(&dir, "r").unwrap();
+        let guide = std::fs::read_to_string(store.root().join("AGENT.md")).unwrap();
+        store.roll.add_frame();
+        store.roll.frames[0].preview_dpi = Some(1);
+        store.roll.frames[0].raw = Some(crate::RawRef {
+            filename: String::new(),
+            scan: crate::model::ScanSettings { scanner: String::new(), resolution_dpi: 1, depth: 16, channels: 4, scanned_at: String::new() },
+            has_ir: true,
+            width_px: 1,
+            height_px: 1,
+        });
+        let record = ExportRecord { frame: 1, file: String::new(), width: 1, height: 1, bytes: 1, at: String::new(), settings: Default::default(), frame_id: String::new() };
+        fn names(v: &serde_json::Value, out: &mut Vec<String>) {
+            match v {
+                serde_json::Value::Object(m) => m.iter().for_each(|(k, v)| {
+                    out.push(k.clone());
+                    names(v, out);
+                }),
+                serde_json::Value::Array(a) => a.iter().for_each(|v| names(v, out)),
+                _ => {}
+            }
+        }
+        let mut all = Vec::new();
+        names(&serde_json::to_value(&store.roll).unwrap(), &mut all);
+        names(&serde_json::to_value(&record).unwrap(), &mut all);
+        names(&serde_json::to_value(nv_process::film_colour::FilmCurve::none()).unwrap(), &mut all);
+        all.retain(|k| !guide.contains(&format!("`{k}`")));
+        all.sort();
+        all.dedup();
+        assert!(all.is_empty(), "not in agent.md: {all:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

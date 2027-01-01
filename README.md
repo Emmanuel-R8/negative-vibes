@@ -36,6 +36,11 @@ with 35 mm Kodachrome slides and an OpticFilm 8200i. To install it, use [Nix](#n
   large.
 - Exports go to an `exported` folder inside the roll, unless you choose another. Deleting the
   roll's folder therefore deletes its exports too.
+- The export window shows only the settings that apply to the format, has presets for a lossless
+  archive as TIF or PNG, and can replace a frame's previous export instead of adding "(2)".
+- A roll's folder can be renamed or moved in a file manager, even while the roll is open.
+- Every new roll contains an `AGENT.md` that explains its files, its settings and its colour
+  correction to a person or an AI agent.
 - TIFF files carry the date, caption, scanner and place as EXIF as well as XMP. JPEG, PNG and TIFF
   files name the author and copyright, accented letters are kept, and Kodachrome is filled in as
   the film.
