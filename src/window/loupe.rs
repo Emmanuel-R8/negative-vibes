@@ -316,7 +316,8 @@ fn render_block(
         Some((id, p, f)) if id == proxy.id && p == *params => f,
         _ => freeze(proxy, params),
     };
-    let block = Proxy::from_raw_region(&region, 0, 0, region.width as usize, region.effective_height() as usize);
+    // It lies somewhere in the picture, which is where local contrast, light balance and strokes look.
+    let block = Proxy::from_raw_region(&region, 0, 0, region.width as usize, region.effective_height() as usize).placed((rx0 as usize, ry0 as usize), proxy.full);
     let toned = nv_process::render_toned(&block, &frozen);
 
     // Cut the block out of the region that was rendered with context around it.
@@ -355,6 +356,8 @@ mod tests {
         params.dust.mode = DustMode::Off; // dust measures each region for itself
         params.detail.usm = UsmParams { enabled: true, amount: 200.0, radius: 1.6, threshold: 0 };
         params.detail.noise = NoiseLevel::Light;
+        // Measured over the whole picture, so the block has to know where in it it lies.
+        params.detail.local_contrast = 60.0;
         let frozen = freeze(&proxy, &params);
 
         let (x0, y0, bw, bh) = (300u32, 200u32, 180u32, 120u32);
