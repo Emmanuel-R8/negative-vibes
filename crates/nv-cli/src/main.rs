@@ -98,4 +98,12 @@ mod tests {
         assert_eq!(args.files.len(), 3);
         assert!(Cli::try_parse_from(["nv-cli", "film-colour"]).is_err());
     }
+
+    #[test]
+    fn film_colour_takes_auto() {
+        let Cmd::FilmColour(args) = Cli::try_parse_from(["nv-cli", "film-colour", "--auto", "a.pnm"]).unwrap().command else { unreachable!() };
+        assert!(args.auto);
+        let Cmd::FilmColour(args) = Cli::try_parse_from(["nv-cli", "film-colour", "a.pnm"]).unwrap().command else { unreachable!() };
+        assert!(!args.auto);
+    }
 }

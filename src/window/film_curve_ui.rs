@@ -16,7 +16,8 @@ use std::sync::Arc;
 use adw::prelude::*;
 use adw::subclass::prelude::ObjectSubclassIsExt;
 use gtk::{cairo, gdk};
-use nv_process::film_colour::{self, Advice, FilmFit, Spot};
+use nv_process::film_colour::{self, Advice, FilmCurve, FilmFit, Spot};
+use nv_process::film_modes::{self, ModeFit, ModeVerdict, SlideModes};
 use nv_process::params::ImageType;
 use nv_process::{DEFAULT_PROXY_PIXELS, Orientation, ProcessParams, Proxy};
 use nv_store::RawReader;
@@ -188,6 +189,8 @@ struct Placed {
 struct Measured {
     black: Option<[f32; 3]>,
     densities: Vec<Option<[f32; 3]>>,
+    /// The slide's votes for the automatic fit.
+    modes: Option<SlideModes>,
 }
 
 /// The window's state. Only the UI thread touches it, and no borrow is held
@@ -223,6 +226,14 @@ pub(super) struct Ui {
     per_slide: gtk::Box,
     apply: gtk::Button,
     progress: gtk::Label,
+    /// Each slide's votes, from the measuring pass.
+    modes: RefCell<Vec<Option<SlideModes>>>,
+    /// The automatic fit; on screen while `automatic` is set, else the point fit is.
+    auto: RefCell<Option<ModeFit>>,
+    automatic: Cell<bool>,
+    auto_button: gtk::Button,
+    toggle: gtk::ToggleButton,
+    errors_caption: gtk::Label,
 }
 
 /// The state of the Fit Colour Curve… window, while it is open.
@@ -260,6 +271,11 @@ impl Ui {
     /// Whether the picture shown is the latest one asked for.
     pub(super) fn rendered(&self) -> bool {
         self.rendered.get() == self.render_generation.get()
+    }
+
+    /// The automatic verdict on screen, when the automatic fit is.
+    pub(super) fn auto_verdict(&self) -> Option<ModeVerdict> {
+        if self.automatic.get() { self.auto.borrow().as_ref().map(|m| m.verdict) } else { None }
     }
 
     /// Whether the fit on screen is the latest one asked for.
@@ -313,14 +329,15 @@ fn measure_slide(source: Source, points: Vec<[f64; 2]>) -> Option<Measured> {
     let (proxy, _) = RawReader::proxy(&source.path, DEFAULT_PROXY_PIXELS).ok()?;
     let black = film_colour::measure_black(&proxy, None);
     let densities = points.iter().map(|[x, y]| patch_density(&proxy, *x, *y)).collect();
-    Some(Measured { black, densities })
+    let modes = film_modes::slide_modes(&proxy, None);
+    Some(Measured { black, densities, modes })
 }
 
 /// One slide's picture, rendered off the UI thread with its own settings, or
 /// with the fit's density and curve when `fit` is given. Returns the raw
 /// scan's working copy too, for the clicks on the picture; `loaded` is that
 /// copy when the slide is already shown, so comparing does not read it again.
-fn show_job(source: Source, loaded: Option<Arc<Proxy>>, mut params: ProcessParams, o: Orientation, fit: Option<FilmFit>) -> Option<(Arc<Proxy>, Picture)> {
+fn show_job(source: Source, loaded: Option<Arc<Proxy>>, mut params: ProcessParams, o: Orientation, film: Option<([f32; 3], Option<FilmCurve>)>) -> Option<(Arc<Proxy>, Picture)> {
     let proxy = match loaded {
         Some(p) => p,
         None => Arc::new(RawReader::proxy(&source.path, DEFAULT_PROXY_PIXELS).ok()?.0),
@@ -330,9 +347,9 @@ fn show_job(source: Source, loaded: Option<Arc<Proxy>>, mut params: ProcessParam
     if params.conversion.film_base.is_none() {
         params.conversion.film_base = Some(nv_process::estimate_film_base_proxy(&proxy));
     }
-    if let Some(f) = fit {
-        params.conversion.film_density = Some(f.density);
-        params.conversion.film_curve = f.curve;
+    if let Some((density, curve)) = film {
+        params.conversion.film_density = Some(density);
+        params.conversion.film_curve = curve;
     }
     let picture = picture_of(&proxy, &params, &o);
     Some((proxy, picture))
@@ -354,10 +371,10 @@ fn show_slide(ui: &Rc<Ui>, i: usize) {
     ui.render_generation.set(generation);
     let slide = &ui.slides[i];
     let (source, params, o) = (slide.source.clone(), slide.params.clone(), slide.orientation);
-    let fit = if ui.showing_fit.get() { ui.fit.borrow().clone() } else { None };
+    let film = shown_film(ui);
     let ui = ui.clone();
     glib::MainContext::default().spawn_local(async move {
-        let Ok(Some((proxy, picture))) = gio::spawn_blocking(move || show_job(source, loaded, params, o, fit)).await else { return };
+        let Ok(Some((proxy, picture))) = gio::spawn_blocking(move || show_job(source, loaded, params, o, film)).await else { return };
         if ui.closed.get() || ui.render_generation.get() != generation {
             return;
         }
@@ -373,6 +390,9 @@ fn show_slide(ui: &Rc<Ui>, i: usize) {
 /// Store the points on the roll, as the roll's view, so they are back after a
 /// restart; then fit again.
 fn changed(ui: &Rc<Ui>) {
+    leave_auto(ui);
+    // The fit at hand is for the old points: nothing to apply until the new one lands.
+    ui.apply.set_sensitive(false);
     let Some(win) = ui.win.upgrade() else { return };
     let points: Vec<FilmPoint> = ui.points.borrow().iter().map(|p| p.point.clone()).collect();
     win.imp().film_points.replace(points);
@@ -408,7 +428,11 @@ fn refresh_fit(ui: &Rc<Ui>) {
 /// The fit on screen: the advice, the held-out errors and each slide's.
 fn show(ui: &Rc<Ui>, fit: FilmFit, generation: u64) {
     ui.shown_generation.set(generation);
-    ui.advice.set_label(&advice_text(fit.advice));
+    // The automatic result is on screen; a point fit that lands now is stale.
+    if ui.automatic.get() {
+        return;
+    }
+    ui.advice.set_label(&point_advice_text(fit.advice, &ui.points.borrow()));
     let e = &fit.error;
     ui.errors.set_label(&tr_format!(
         "Built-in {builtin} · One value {one} · Curve {curve}",
@@ -436,6 +460,92 @@ fn show(ui: &Rc<Ui>, fit: FilmFit, generation: u64) {
         && let Some(i) = ui.current.get()
     {
         show_slide(ui, i);
+    }
+}
+
+/// What the toggle shows and Apply applies: the automatic fit when it is on
+/// screen, else the point fit; `None` when the toggle is off.
+fn shown_film(ui: &Ui) -> Option<([f32; 3], Option<FilmCurve>)> {
+    if !ui.showing_fit.get() {
+        return None;
+    }
+    if ui.automatic.get() {
+        return ui.auto.borrow().as_ref().map(|m| (m.density, m.curve));
+    }
+    ui.fit.borrow().as_ref().map(|f| (f.density, f.curve))
+}
+
+/// The Automatic button: fit the commonest colour off the UI thread. A result
+/// that is no longer the latest (a point changed meanwhile) is dropped.
+fn run_automatic(ui: &Rc<Ui>) {
+    let generation = ui.generation.get() + 1;
+    ui.generation.set(generation);
+    let slides: Vec<SlideModes> = ui.modes.borrow().iter().flatten().cloned().collect();
+    let ui = ui.clone();
+    glib::MainContext::default().spawn_local(async move {
+        let Ok(fit) = gio::spawn_blocking(move || film_modes::fit_modes(&slides)).await else { return };
+        if ui.closed.get() || ui.generation.get() != generation {
+            return;
+        }
+        show_auto(&ui, fit);
+    });
+}
+
+/// The automatic result on screen, in place of the point fit.
+fn show_auto(ui: &Rc<Ui>, fit: ModeFit) {
+    ui.automatic.set(true);
+    ui.advice.set_label(&auto_text(fit.verdict));
+    ui.errors_caption.set_visible(false);
+    ui.errors.set_label(&tr_format!("Whites: built-in {builtin} · curve {curve}", builtin = share_text(fit.whites_built_in), curve = share_text(fit.whites_curve)));
+    while let Some(child) = ui.per_slide.first_child() {
+        ui.per_slide.remove(&child);
+    }
+    ui.per_slide.append(&gtk::Label::builder().label(tr_format!("{n} slides", n = fit.slides)).xalign(0.0).build());
+    *ui.auto.borrow_mut() = Some(fit);
+    sync_apply(ui);
+}
+
+/// Back to the point fit. The points stay; only the automatic result goes.
+fn leave_auto(ui: &Ui) {
+    if ui.automatic.replace(false) {
+        *ui.auto.borrow_mut() = None;
+        ui.errors_caption.set_visible(true);
+    }
+}
+
+/// What Apply would do, and the toggle with it. A curve turns the toggle on so
+/// the difference shows at once; without one, Apply is off and the toggle goes off.
+fn sync_apply(ui: &Rc<Ui>) {
+    if !ui.automatic.get() {
+        return;
+    }
+    let curve = ui.auto.borrow().as_ref().is_some_and(|m| m.curve.is_some());
+    ui.apply.set_sensitive(curve);
+    ui.showing_fit.set(curve);
+    ui.toggle.set_active(curve);
+    if let Some(i) = ui.current.get() {
+        show_slide(ui, i);
+    }
+}
+
+/// The automatic result's heading, by verdict.
+pub(super) fn auto_text(verdict: ModeVerdict) -> String {
+    match verdict {
+        ModeVerdict::Good => tr("A curve fits this roll. Compare before applying.").to_owned(),
+        ModeVerdict::Unsure => tr("A curve fits, but it is not certain. More slides would help. Compare before applying.").to_owned(),
+        ModeVerdict::WhitesDisagree => tr("The roll's commonest colours are not grey, so the built-in correction is kept.").to_owned(),
+        ModeVerdict::BuiltInFits => tr("The built-in correction already fits this roll.").to_owned(),
+        ModeVerdict::TooFew => tr("Automatic needs at least five scanned slides.").to_owned(),
+    }
+}
+
+/// The point fit's heading. With points but none marked Grey, say so: the fit
+/// needs a grey, and points all marked as one object are the likely mistake.
+fn point_advice_text(advice: Advice, points: &[Placed]) -> String {
+    if advice == Advice::NotEnough && !points.is_empty() && points.iter().all(|p| p.point.kind != 0) {
+        tr("None of your points is marked Grey. Choose Grey, then click pavement or something white.").to_owned()
+    } else {
+        advice_text(advice)
     }
 }
 
@@ -587,11 +697,16 @@ impl Window {
         right.set_margin_bottom(12);
         right.set_margin_start(12);
         right.set_margin_end(12);
+        let automatic = gtk::Button::builder().label(tr("Automatic")).halign(gtk::Align::Start).sensitive(false).build();
+        right.append(&automatic);
+        right.append(
+            &gtk::Label::builder().label(tr("Finds the roll's commonest colour at each darkness. No points needed.")).xalign(0.0).wrap(true).css_classes(["dim-label"]).build(),
+        );
         right.append(&gtk::Label::builder().label(tr("The point is")).xalign(0.0).css_classes(["heading"]).build());
         right.append(&dropdown);
         right.append(
             &gtk::Label::builder()
-                .label(tr("Click pavement, concrete or an overcast sky. An object that is not grey also helps if it is in several slides."))
+                .label(tr("Click pavement, concrete or something white. Use Same object only for a coloured thing that is in several slides."))
                 .xalign(0.0)
                 .wrap(true)
                 .css_classes(["dim-label"])
@@ -601,7 +716,8 @@ impl Window {
         right.append(&remove_all);
         right.append(&progress);
         right.append(&advice);
-        right.append(&gtk::Label::builder().label(tr("Error on slides left out of the fit")).xalign(0.0).css_classes(["caption"]).wrap(true).build());
+        let caption = gtk::Label::builder().label(tr("Error on slides left out of the fit")).xalign(0.0).css_classes(["caption"]).wrap(true).build();
+        right.append(&caption);
         right.append(&errors);
         right.append(&per_slide);
         right.append(&builtin);
@@ -617,6 +733,7 @@ impl Window {
         window.set_content(Some(&content));
 
         let blacks = vec![None; slides.len()];
+        let modes = vec![None; slides.len()];
         let ui = Rc::new(Ui {
             win: self.downgrade(),
             root: root.clone(),
@@ -645,6 +762,12 @@ impl Window {
             per_slide,
             apply: apply.clone(),
             progress: progress.clone(),
+            modes: RefCell::new(modes),
+            auto: RefCell::new(None),
+            automatic: Cell::new(false),
+            auto_button: automatic.clone(),
+            toggle: toggle.clone(),
+            errors_caption: caption.clone(),
         });
 
         {
@@ -722,6 +845,15 @@ impl Window {
             let (ui, w) = (ui.clone(), window.clone());
             apply.connect_clicked(move |_| {
                 let Some(win) = ui.win.upgrade() else { return };
+                if ui.automatic.get() {
+                    // The automatic curve, applied as the point fit is: same write, same undo.
+                    let Some(m) = ui.auto.borrow().clone() else { return };
+                    let Some(curve) = m.curve else { return };
+                    let frames: Vec<u32> = ui.slides.iter().map(|s| s.frame).collect();
+                    win.apply_film(&ui.root, Some(m.density), Some(curve), &frames, &tr_format!("Film colour curve fitted on {n} slides and applied to the roll", n = m.slides));
+                    w.close();
+                    return;
+                }
                 let Some(fit) = ui.fit.borrow().clone() else { return };
                 if fit.advice == Advice::NotEnough {
                     return;
@@ -744,6 +876,15 @@ impl Window {
                     win.apply_film(&ui.root, None, None, &frames, tr("Built-in film colour restored for this roll"));
                 }
                 w.close();
+            });
+        }
+
+        {
+            let weak = Rc::downgrade(&ui);
+            automatic.connect_clicked(move |_| {
+                if let Some(ui) = weak.upgrade() {
+                    run_automatic(&ui);
+                }
             });
         }
 
@@ -777,6 +918,7 @@ fn load(ui: &Rc<Ui>, per_slide: Vec<Vec<(usize, [f64; 2])>>) {
                 continue;
             };
             ui.blacks.borrow_mut()[i] = m.black;
+            ui.modes.borrow_mut()[i] = m.modes;
             let mut points = ui.points.borrow_mut();
             for ((k, _), d) in pts.iter().zip(m.densities) {
                 if let Some(p) = points.get_mut(*k) {
@@ -789,6 +931,7 @@ fn load(ui: &Rc<Ui>, per_slide: Vec<Vec<(usize, [f64; 2])>>) {
         }
         ui.progress.set_visible(false);
         ui.list.set_sensitive(true);
+        ui.auto_button.set_sensitive(true);
         refresh_fit(&ui);
         // Selecting the first row shows it (the list's handler does that).
         if let Some(row) = ui.list.row_at_index(0) {

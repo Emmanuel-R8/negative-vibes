@@ -2513,8 +2513,38 @@ msgstr "Ajustar curva de color…"
 msgid "Fit Colour Curve"
 msgstr "Ajustar curva de color"
 
-msgid "Click pavement, concrete or an overcast sky. An object that is not grey also helps if it is in several slides."
-msgstr "Haga clic en el pavimento, el hormigón o un cielo nublado. Un objeto que no sea gris también ayuda si aparece en varias diapositivas."
+msgid "Click pavement, concrete or something white. Use Same object only for a coloured thing that is in several slides."
+msgstr "Haga clic en el pavimento, el hormigón o algo blanco. Use «Mismo objeto» solo para algo coloreado que aparece en varias diapositivas."
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Finds the roll's commonest colour at each darkness. No points needed."
+msgstr "Busca el color más común del rollo en cada oscuridad. No necesita puntos."
+
+msgid "A curve fits this roll. Compare before applying."
+msgstr "Una curva se ajusta a este rollo. Compare antes de aplicar."
+
+msgid "A curve fits, but it is not certain. More slides would help. Compare before applying."
+msgstr "Una curva se ajusta, pero no es segura. Más diapositivas ayudarían. Compare antes de aplicar."
+
+msgid "The roll's commonest colours are not grey, so the built-in correction is kept."
+msgstr "Los colores más comunes del rollo no son grises, así que se mantiene la corrección integrada."
+
+msgid "The built-in correction already fits this roll."
+msgstr "La corrección integrada ya se ajusta a este rollo."
+
+msgid "Automatic needs at least five scanned slides."
+msgstr "Automático necesita al menos cinco diapositivas escaneadas."
+
+msgid "None of your points is marked Grey. Choose Grey, then click pavement or something white."
+msgstr "Ninguno de sus puntos está marcado como Gris. Elija Gris y luego haga clic en el pavimento o en algo blanco."
+
+msgid "Whites: built-in {builtin} · curve {curve}"
+msgstr "Blancos: integrada {builtin} · curva {curve}"
+
+msgid "{n} slides"
+msgstr "{n} diapositivas"
 
 msgid "Click something grey in at least three slides, light and dark."
 msgstr "Haga clic en algo gris en al menos tres diapositivas, claras y oscuras."

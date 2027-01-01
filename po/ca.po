@@ -2513,8 +2513,38 @@ msgstr "Ajusta la corba de color…"
 msgid "Fit Colour Curve"
 msgstr "Ajusta la corba de color"
 
-msgid "Click pavement, concrete or an overcast sky. An object that is not grey also helps if it is in several slides."
-msgstr "Feu clic al paviment, al formigó o a un cel ennuvolat. Un objecte que no sigui gris també ajuda si és en diverses diapositives."
+msgid "Click pavement, concrete or something white. Use Same object only for a coloured thing that is in several slides."
+msgstr "Feu clic al paviment, al formigó o a alguna cosa blanca. Useu Mateix objecte només per a una cosa acolorida que surt en diverses diapositives."
+
+msgid "Automatic"
+msgstr "Automàtic"
+
+msgid "Finds the roll's commonest colour at each darkness. No points needed."
+msgstr "Troba el color més comú del rotlle a cada foscor. No calen punts."
+
+msgid "A curve fits this roll. Compare before applying."
+msgstr "Una corba s'ajusta a aquest rotlle. Compareu abans d'aplicar."
+
+msgid "A curve fits, but it is not certain. More slides would help. Compare before applying."
+msgstr "Una corba s'ajusta, però no és segura. Més diapositives ajudarien. Compareu abans d'aplicar."
+
+msgid "The roll's commonest colours are not grey, so the built-in correction is kept."
+msgstr "Els colors més comuns del rotlle no són grisos, de manera que es manté la correcció integrada."
+
+msgid "The built-in correction already fits this roll."
+msgstr "La correcció integrada ja s'ajusta a aquest rotlle."
+
+msgid "Automatic needs at least five scanned slides."
+msgstr "Automàtic necessita almenys cinc diapositives escanejades."
+
+msgid "None of your points is marked Grey. Choose Grey, then click pavement or something white."
+msgstr "Cap dels vostres punts no està marcat com a Gris. Trieu Gris i després feu clic al paviment o a alguna cosa blanca."
+
+msgid "Whites: built-in {builtin} · curve {curve}"
+msgstr "Blancs: integrada {builtin} · corba {curve}"
+
+msgid "{n} slides"
+msgstr "{n} diapositives"
 
 msgid "Click something grey in at least three slides, light and dark."
 msgstr "Feu clic en alguna cosa grisa en almenys tres diapositives, de clares i de fosques."

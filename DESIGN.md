@@ -644,6 +644,15 @@ object in several slides, and blue density becomes `a·u + b·u²`, where `u` is
 grey; red keeps one share. Every slide is left out of the fit in turn, and the curve is advised only
 when it predicts the slide left out better than one share does. On four slides of a 1969 roll the
 blue error is 0.185 with the built-in shares, 0.121 with one share and 0.023 with the curve.
+- *Automatic* (`film_modes`). Needs no clicks. At each darkness the commonest colour over the roll
+  is taken as grey, each slide voting alike whatever its size. Blue sky or painted walls can win
+  that vote, so the brightest whites, which the fit does not use, have to confirm it: otherwise the
+  built-in shares stay. On 21 slides of the 1969 roll it gives 0.653u + 0.117u², close to the
+  0.632u + 0.114u² fitted on marked whites and pavement. On eight slides from Morocco, mostly sky
+  and ochre walls, the whites miss by 0.075 against 0.056 with the built-in shares and it declines.
+  Under twelve slides the answer still moves with the choice of slides, and the window says so.
+  Two simpler ideas failed on the same scans: one roll's curve does not suit the other, and the
+  brightest pixels alone, at any threshold, say nothing about the dark tones.
 - *Dark end.* Carrying the curve on above the densest grey turned foliage and hair violet. The
   densest film of eight slides has nearly one colour (`measure_black`: 2.39, 2.91, 2.23), so red and
   blue run straight from the last grey to it.

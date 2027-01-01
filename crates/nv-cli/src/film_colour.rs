@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 use nv_process::film_colour::{self, SlideColour};
+use nv_process::film_modes::{self, SlideModes};
 use nv_store::RawReader;
 
 #[derive(Args)]
@@ -9,6 +10,9 @@ pub struct FilmColourArgs {
     /// Raw PNM scans of slides from one film (from `nv-cli scan`).
     #[arg(required = true)]
     pub files: Vec<PathBuf>,
+    /// Also fit the commonest colour at each darkness (the "Automatic" fit).
+    #[arg(long)]
+    pub auto: bool,
 }
 
 /// Measure each slide's red and blue density, then the film's colour from the
@@ -16,6 +20,7 @@ pub struct FilmColourArgs {
 pub fn run(args: FilmColourArgs) -> anyhow::Result<()> {
     let mut measured: Vec<(String, SlideColour)> = Vec::new();
     let mut blacks: Vec<[f32; 3]> = Vec::new();
+    let mut modes: Vec<SlideModes> = Vec::new();
     for path in &args.files {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
         let buf = match RawReader::read(path) {
@@ -36,6 +41,13 @@ pub fn run(args: FilmColourArgs) -> anyhow::Result<()> {
             _ => buf,
         };
         let proxy = nv_process::Proxy::from_raw(&buf, nv_process::DEFAULT_PROXY_PIXELS);
+        if args.auto {
+            // The votes are small; the proxy is dropped at the end of this pass.
+            match film_modes::slide_modes(&proxy, None) {
+                Some(m) => modes.push(m),
+                None => println!("{name}: no votes (too few usable pixels)"),
+            }
+        }
         match film_colour::measure_slide(&proxy, None) {
             Some(s) => {
                 println!("{name}: red {:.3} blue {:.3} mask {} pixels", s.red, s.blue, s.mask.len());
@@ -65,5 +77,28 @@ pub fn run(args: FilmColourArgs) -> anyhow::Result<()> {
             }
         }
     }
+    if args.auto {
+        print_auto(&film_modes::fit_modes(&modes));
+    }
     Ok(())
+}
+
+/// The mode fit, and the options that render with it.
+fn print_auto(fit: &film_modes::ModeFit) {
+    let s = fit.shares;
+    println!("auto: blue share at 0.4 {:.3}, at 1.6 {:.3}; red share at 0.4 {:.3}, at 1.6 {:.3}", s[0], s[1], s[2], s[3]);
+    if let Some(c) = &fit.curve {
+        println!("auto curve: a {:.3}, b {:.3}, top {:.1}", c.blue[0], c.blue[1], c.top);
+    }
+    println!("auto whites: built-in {:.3}, curve {:.3} (lower is better)", fit.whites_built_in, fit.whites_curve);
+    println!("auto halves: {:.3} (NaN under 6 slides)", fit.halves);
+    println!("auto slides: {}", fit.slides);
+    println!("auto verdict: {:?}", fit.verdict);
+    match &fit.curve {
+        Some(c) => {
+            let black = c.black.map(|k| format!(",{:.2},{:.2},{:.2}", k[0], k[1], k[2])).unwrap_or_default();
+            println!("render with: --film-density {:.3},{:.3} --film-curve {:.3},{:.3},{:.1}{black}", fit.density[0], fit.density[2], c.blue[0], c.blue[1], c.top);
+        }
+        None => println!("render with: --film-density {:.3},{:.3} (no curve)", fit.density[0], fit.density[2]),
+    }
 }

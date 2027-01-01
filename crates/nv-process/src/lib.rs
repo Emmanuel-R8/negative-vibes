@@ -12,6 +12,7 @@ pub mod densitometer;
 pub mod detail;
 pub mod dust;
 pub mod film_colour;
+pub mod film_modes;
 pub mod histogram;
 pub mod input;
 pub mod orient;

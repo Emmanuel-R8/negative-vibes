@@ -826,6 +826,30 @@ fn check_film_curve(win: &Window) {
     wait_for(|| ui.rendered());
     assert_eq!(ui.shown_id(), proxy, "the scan is not read again to compare");
 
+    // Automatic: its text, the toggle and Apply agree; adding a point puts the point fit back.
+    let auto = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Automatic"))).unwrap();
+    wait_for(|| auto.is_sensitive());
+    let apply = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Apply"))).unwrap();
+    auto.emit_clicked();
+    wait_for(|| ui.auto_verdict().is_some());
+    let verdict = ui.auto_verdict().unwrap();
+    let has_curve = matches!(verdict, nv_process::film_modes::ModeVerdict::Good | nv_process::film_modes::ModeVerdict::Unsure);
+    assert!(label_shown(&dialog, &super::film_curve_ui::auto_text(verdict)), "the text for {verdict:?}");
+    assert_eq!(toggle.is_active(), has_curve, "the toggle follows the curve for {verdict:?}");
+    assert_eq!(apply.is_sensitive(), has_curve, "Apply follows the curve for {verdict:?}");
+    snapshot(&dialog, "film-curve-auto");
+    let (x, y) = centre(80, 120);
+    click(0, x, y);
+    assert_eq!(ui.auto_verdict(), None, "a point puts the point fit back");
+    // The extra point changes the fit, so the text is the point fit's for whatever advice it now has.
+    wait_for(|| ui.settled() && ui.fit_advice().is_some());
+    let advice = super::film_curve_ui::advice_text(ui.fit_advice().unwrap());
+    assert!(label_shown(&dialog, &advice), "the point fit's text is back");
+    let (sx, sy) = ui.widget_of(x, y).unwrap();
+    super::film_curve_ui::press(&ui, sx, sy);
+    wait_for(|| ui.settled() && ui.points_count() == 15);
+    wait_for(|| ui.fit_advice() == Some(Advice::Curve));
+
     let apply = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Apply"))).unwrap();
     assert!(apply.is_sensitive());
     apply.emit_clicked();
@@ -858,6 +882,24 @@ fn check_film_curve(win: &Window) {
     let ui = super::film_curve_ui::open_state(win).expect("the window's state");
     wait_for(|| ui.fit_advice() == Some(Advice::Curve));
     assert_eq!(ui.points_count(), 15, "the reopened window has the points");
+    // Points, none of them Grey: the text says so, and a grey point makes the fit again.
+    let remove_all = find::<gtk::Button>(&dialog, &|b: &gtk::Button| b.label().as_deref() == Some(tr("Remove All Points"))).unwrap();
+    remove_all.emit_clicked();
+    wait_for(|| ui.points_count() == 0 && ui.settled());
+    let kind = find::<gtk::DropDown>(&dialog, &|_: &gtk::DropDown| true).unwrap();
+    kind.set_selected(2);
+    let (x, y) = ((36.0 + 0.5) / 160.0, (36.0 + 0.5) / 160.0);
+    wait_for(|| ui.widget_of(x, y).is_some());
+    let (sx, sy) = ui.widget_of(x, y).unwrap();
+    super::film_curve_ui::press(&ui, sx, sy);
+    wait_for(|| ui.settled());
+    assert!(label_shown(&dialog, tr("None of your points is marked Grey. Choose Grey, then click pavement or something white.")), "the none-grey text");
+    assert!(
+        find::<gtk::Label>(&dialog, &|l: &gtk::Label| l.label()
+            == tr("Click pavement, concrete or something white. Use Same object only for a coloured thing that is in several slides."))
+        .is_some(),
+        "the hint under the selector"
+    );
     dialog.close();
     wait_for(|| !dialog.is_visible());
 
